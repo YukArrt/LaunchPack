@@ -5,6 +5,15 @@ import ServiceManagement
 import Carbon
 import CoreGraphics
 
+// Language preference is independent from layout and legacy option identifiers.
+func L(_ key: String) -> String {
+    let preference = UserDefaults.standard.string(forKey:"LaunchPackLanguage") ?? "auto"
+    let system = Locale.preferredLanguages.first ?? "en"
+    let language = preference == "auto" ? (system.lowercased().hasPrefix("ru") ? "ru" : "en") : (preference == "ru" ? "ru" : "en")
+    guard language != "ru", let path = Bundle.main.path(forResource:language,ofType:"lproj"), let bundle = Bundle(path:path) else { return key }
+    return bundle.localizedString(forKey:key,value:key,table:nil)
+}
+
 struct Tile: Codable, Identifiable, Equatable {
     var id = UUID(); var path: String?; var name: String; var children: [Tile]? = nil
     var isFolder: Bool { children != nil }
@@ -26,6 +35,10 @@ struct DataFile: Codable {
     var migratedV2: Bool? = nil
 }
 final class Model: ObservableObject {
+    @Published var language = UserDefaults.standard.string(forKey:"LaunchPackLanguage") ?? "auto" {
+        didSet { UserDefaults.standard.set(language,forKey:"LaunchPackLanguage"); languageChanged() }
+    }
+    var languageChanged: () -> Void = {}
     @Published var data = DataFile() { didSet { save() } }
     @Published var apps: [String:Tile] = [:]
     @Published var pageOffset: CGFloat = 0
@@ -140,7 +153,7 @@ final class Model: ObservableObject {
         if group, data.pages[page][slot]?.children?.contains(where:{$0.id==id}) == true {return}
         var d = data; let origin = locate(id); guard let t = take(id, from:&d) else { return }
         if let dest = d.pages[page][slot] {
-            if group && !t.isFolder { var f = dest; if f.isFolder { f.children?.append(t) } else { f = Tile(path:nil,name:"Новая папка",children:[dest,t]) }; d.pages[page][slot] = f }
+            if group && !t.isFolder { var f = dest; if f.isFolder { f.children?.append(t) } else { f = Tile(path:nil,name:L("Новая папка"),children:[dest,t]) }; d.pages[page][slot] = f }
             else if let (p,k)=origin { d.pages[page][slot]=t; d.pages[p][k]=dest }
             else { insertAt(t,page:page,slot:slot,into:&d) }
         } else { d.pages[page][slot] = t }
@@ -168,7 +181,7 @@ final class Model: ObservableObject {
     func unhide(_ path:String) { guard data.hidden.contains(path) else {return}; rememberLayout(); var d = data; d.hidden.removeAll{$0==path}; if let t = apps[path] { insert(t,into:&d) }; pack(&d); data = d }
     func favorite(_ path:String) { rememberLayout(); if data.favorites.contains(path) { data.favorites.removeAll{$0==path} } else { data.favorites.append(path) } }
     func recent(_ path:String) { guard apps[path] != nil, !hiddenPaths.contains(path) else{return}; var d = data; d.recents.removeAll{$0==path}; d.recents.insert(path,at:0); d.recents = Array(d.recents.prefix(30)); data = d }
-    func open(_ t:Tile) { if t.isFolder { folder = t.id; return }; guard let path = t.path else {return}; recent(path); close(); NSWorkspace.shared.openApplication(at: URL(fileURLWithPath:path), configuration:NSWorkspace.OpenConfiguration()) { _,error in if let error = error { DispatchQueue.main.async { let a = NSAlert(); a.messageText = "Не удалось открыть приложение"; a.informativeText = error.localizedDescription; a.runModal() } } } }
+    func open(_ t:Tile) { if t.isFolder { folder = t.id; return }; guard let path = t.path else {return}; recent(path); close(); NSWorkspace.shared.openApplication(at: URL(fileURLWithPath:path), configuration:NSWorkspace.OpenConfiguration()) { _,error in if let error = error { DispatchQueue.main.async { let a = NSAlert(); a.messageText = L("Не удалось открыть приложение"); a.informativeText = error.localizedDescription; a.runModal() } } } }
     func selectPage(_ p:Int) { folder = nil; let next=min(max(0,p),data.pages.count-1); guard next != data.page else{return}; withAnimation(.easeOut(duration:0.28)){data.page=next;pageOffset=0} }
     func turn(_ n:Int) { selectPage(data.page+n) }
     func addPage() { rememberLayout(); data.pages.append([:]); data.page = data.pages.count-1 }
@@ -192,7 +205,7 @@ final class Model: ObservableObject {
         var f=data.favorites; f.removeAll{$0==path}; if let target=target,let i=f.firstIndex(of:target){f.insert(path,at:i)}else{f.append(path)}; guard f != data.favorites else{return}; rememberLayout(); if animated { withAnimation(.easeInOut(duration:0.28)) { data.favorites=f } } else { data.favorites=f }
     }
     func makeFolder() {
-        let a=NSAlert(); a.messageText="Новая папка"; let f=NSTextField(string:""); f.frame=NSRect(x:0,y:0,width:240,height:24); a.accessoryView=f; a.addButton(withTitle:"Создать"); a.addButton(withTitle:"Отмена"); guard a.runModal() == .alertFirstButtonReturn, !f.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return}; rememberLayout(); var d=data; let t=Tile(path:nil,name:f.stringValue,children:[]); insert(t,into:&d); pack(&d); data=d; category=t.id
+        let a=NSAlert(); a.messageText=L("Новая папка"); let f=NSTextField(string:""); f.frame=NSRect(x:0,y:0,width:240,height:24); a.accessoryView=f; a.addButton(withTitle:L("Создать")); a.addButton(withTitle:L("Отмена")); guard a.runModal() == .alertFirstButtonReturn, !f.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return}; rememberLayout(); var d=data; let t=Tile(path:nil,name:f.stringValue,children:[]); insert(t,into:&d); pack(&d); data=d; category=t.id
     }
     func putInFolder(_ id:UUID, _ folderID:UUID) { guard let f = folders.first(where:{$0.id==folderID}), f.children?.contains(where:{$0.id==id}) != true else{return}; if let (p,k)=locate(folderID) {move(id,page:p,slot:k,group:true)} }
     func removeFromFolder(_ t:Tile, page:Int?=nil, slot:Int?=nil, appendAtEnd:Bool=false) {
@@ -207,8 +220,8 @@ final class Model: ObservableObject {
         insertAt(item,page:index/capacity,slot:index%capacity,into:&d)
         rememberLayout(); pack(&d); withAnimation(.easeInOut(duration:0.28)){data=d}; cleanSelection()
     }
-    func backup() { let p=NSSavePanel(); p.nameFieldStringValue="LaunchPack.json"; p.allowedContentTypes=[.json]; if p.runModal() == .OK, let u=p.url { do {try JSONEncoder().encode(data).write(to:u,options:.atomic); status="Копия сохранена"} catch {status=error.localizedDescription} } }
-    func restore() { let p=NSOpenPanel(); p.allowedContentTypes=[.json]; if p.runModal() == .OK, let u=p.url { do {let d=try JSONDecoder().decode(DataFile.self,from:Data(contentsOf:u)); guard Self.valid(d) else {status="Некорректная сетка";return}; layoutUndo.removeAll(); data=d; scan(); refreshWindow(); status="Расстановка восстановлена"} catch {status=error.localizedDescription} } }
+    func backup() { let p=NSSavePanel(); p.nameFieldStringValue="LaunchPack.json"; p.allowedContentTypes=[.json]; if p.runModal() == .OK, let u=p.url { do {try JSONEncoder().encode(data).write(to:u,options:.atomic); status=L("Копия сохранена")} catch {status=error.localizedDescription} } }
+    func restore() { let p=NSOpenPanel(); p.allowedContentTypes=[.json]; if p.runModal() == .OK, let u=p.url { do {let d=try JSONDecoder().decode(DataFile.self,from:Data(contentsOf:u)); guard Self.valid(d) else {status=L("Некорректная сетка");return}; layoutUndo.removeAll(); data=d; scan(); refreshWindow(); status=L("Расстановка восстановлена")} catch {status=error.localizedDescription} } }
 }
 
 struct VisualBlur: NSViewRepresentable {
@@ -241,13 +254,13 @@ struct TileView: View {
         .onTapGesture { m.open(tile) }
         .modifier(OptionalNativeDrag(enabled:nativeDrag,id:tile.id))
         .contextMenu {
-            if let p=tile.path { Button(m.data.favorites.contains(p) ? "Убрать из избранного":"В избранное") {m.favorite(p)}; Button("Показать в Finder") {NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:p)])}; Button("Скрыть из LaunchPack") {m.hide(tile)} }
-            else { Button("Переименовать") { let a=NSAlert(); a.messageText="Название папки"; let f=NSTextField(string:tile.name); f.frame=NSRect(x:0,y:0,width:240,height:24); a.accessoryView=f; a.addButton(withTitle:"Сохранить"); a.addButton(withTitle:"Отмена"); if a.runModal() == .alertFirstButtonReturn {m.rename(tile.id,f.stringValue)} }; Button("Расформировать папку") {m.dissolve(tile)}; Button("Скрыть папку из LaunchPack"){m.hideFolder(tile)} }
+            if let p=tile.path { Button(m.data.favorites.contains(p) ? L("Убрать из избранного"):L("В избранное")) {m.favorite(p)}; Button(L("Показать в Finder")) {NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:p)])}; Button(L("Скрыть из LaunchPack")) {m.hide(tile)} }
+            else { Button(L("Переименовать")) { let a=NSAlert(); a.messageText=L("Название папки"); let f=NSTextField(string:tile.name); f.frame=NSRect(x:0,y:0,width:240,height:24); a.accessoryView=f; a.addButton(withTitle:L("Сохранить")); a.addButton(withTitle:L("Отмена")); if a.runModal() == .alertFirstButtonReturn {m.rename(tile.id,f.stringValue)} }; Button(L("Расформировать папку")) {m.dissolve(tile)}; Button(L("Скрыть папку из LaunchPack")){m.hideFolder(tile)} }
             if !tile.isFolder {
-                Menu("Переместить в папку") { ForEach(m.folders){f in Button(f.name){m.putInFolder(tile.id,f.id)}} }
-                if m.folders.contains(where:{$0.children?.contains(where:{$0.id==tile.id}) == true}) {Button("На главную"){m.removeFromFolder(tile)}}
+                Menu(L("Переместить в папку")) { ForEach(m.folders){f in Button(f.name){m.putInFolder(tile.id,f.id)}} }
+                if m.folders.contains(where:{$0.children?.contains(where:{$0.id==tile.id}) == true}) {Button(L("На главную")){m.removeFromFolder(tile)}}
             }
-            if m.data.config.full && m.folder == nil { Button("На следующую страницу") { if m.data.page==m.data.pages.count-1 {m.addPage()} else {m.turn(1)}; if let s=(0..<m.capacity).first(where:{m.data.pages[m.data.page][$0]==nil}) {m.move(tile.id,page:m.data.page,slot:s,group:false)} } }
+            if m.data.config.full && m.folder == nil { Button(L("На следующую страницу")) { if m.data.page==m.data.pages.count-1 {m.addPage()} else {m.turn(1)}; if let s=(0..<m.capacity).first(where:{m.data.pages[m.data.page][$0]==nil}) {m.move(tile.id,page:m.data.page,slot:s,group:false)} } }
         }
     }
 }
@@ -400,7 +413,7 @@ struct PinnedStrip: View {
                     }
                     HStack(spacing:10) {
                         Image(systemName:"plus.circle").foregroundStyle(.secondary)
-                        if tiles.isEmpty { Text("Перетащите сюда приложения").font(.caption).foregroundStyle(.secondary) }
+                        if tiles.isEmpty { Text(L("Перетащите сюда приложения")).font(.caption).foregroundStyle(.secondary) }
                         Spacer(minLength:0)
                     }.padding(.horizontal,12)
                         .frame(minWidth:max(48,g.size.width-CGFloat(tiles.count)*stride),maxHeight:.infinity,alignment:.leading)
@@ -442,13 +455,13 @@ struct CompactLauncher: View {
     var recents:[Tile] {Array(m.data.recents.filter{!m.hiddenPaths.contains($0) && !m.data.favorites.contains($0)}.compactMap{m.apps[$0]}.prefix(7))}
     var body:some View {
         VStack(spacing:10) {
-            Capsule().fill(Color.secondary.opacity(0.45)).frame(width:44,height:4).frame(maxWidth:.infinity).frame(height:14).overlay(WindowDragHandle()).help("Переместить окно")
-            HStack(spacing:12){Image(systemName:"magnifyingglass").foregroundStyle(.secondary);TextField("Поиск приложений",text:$m.query).textFieldStyle(.plain).font(.title2); Button{m.settings=true}label:{Image(systemName:"gearshape").font(.system(size:17)).padding(4)}.buttonStyle(.plain).focusable(false).help("Настройки").contextMenu{Menu("Вернуть скрытое"){ForEach(m.hiddenFolders){f in Button(f.name){m.unhideFolder(f.id)}};ForEach(m.data.hidden,id:\.self){p in Button(m.apps[p]?.name ?? URL(fileURLWithPath:p).lastPathComponent){m.unhide(p)}};if m.hiddenFolders.isEmpty && m.data.hidden.isEmpty {Text("Нет скрытых элементов")}}};Button{m.data.config.full=true;m.refreshWindow()}label:{Image(systemName:"arrow.up.left.and.arrow.down.right")}.help("На весь экран");Button{m.close()}label:{Image(systemName:"xmark.circle")}.help("Закрыть")}.buttonStyle(.borderless).padding(8)
+            Capsule().fill(Color.secondary.opacity(0.45)).frame(width:44,height:4).frame(maxWidth:.infinity).frame(height:14).overlay(WindowDragHandle()).help(L("Переместить окно"))
+            HStack(spacing:12){Image(systemName:"magnifyingglass").foregroundStyle(.secondary);TextField(L("Поиск приложений"),text:$m.query).textFieldStyle(.plain).font(.title2); Button{m.settings=true}label:{Image(systemName:"gearshape").font(.system(size:17)).padding(4)}.buttonStyle(.plain).focusable(false).help(L("Настройки")).contextMenu{Menu(L("Вернуть скрытое")){ForEach(m.hiddenFolders){f in Button(f.name){m.unhideFolder(f.id)}};ForEach(m.data.hidden,id:\.self){p in Button(m.apps[p]?.name ?? URL(fileURLWithPath:p).lastPathComponent){m.unhide(p)}};if m.hiddenFolders.isEmpty && m.data.hidden.isEmpty {Text(L("Нет скрытых элементов"))}}};Button{m.data.config.full=true;m.refreshWindow()}label:{Image(systemName:"arrow.up.left.and.arrow.down.right")}.help(L("На весь экран"));Button{m.close()}label:{Image(systemName:"xmark.circle")}.help(L("Закрыть"))}.buttonStyle(.borderless).padding(8)
             Divider()
-            ScrollView(.horizontal,showsIndicators:false){HStack(spacing:7){chip("Все",nil);ForEach(m.folders){f in chip(f.name,f.id).onDrag{NSItemProvider(object:f.id.uuidString as NSString)}.modifier(DropTile{m.dropOnCategory($0,f.id)}).contextMenu{Button("Переименовать"){let a=NSAlert();a.messageText="Название папки";let t=NSTextField(string:f.name);t.frame=NSRect(x:0,y:0,width:240,height:24);a.accessoryView=t;a.addButton(withTitle:"Сохранить");a.addButton(withTitle:"Отмена");if a.runModal() == .alertFirstButtonReturn{m.rename(f.id,t.stringValue)}};Button("Расформировать папку"){m.dissolve(f);m.category=nil};Button("Скрыть папку из LaunchPack"){m.hideFolder(f)}}};Button{m.makeFolder()}label:{Image(systemName:"plus")}.buttonStyle(.borderless)}}
+            ScrollView(.horizontal,showsIndicators:false){HStack(spacing:7){chip(L("Все"),nil);ForEach(m.folders){f in chip(f.name,f.id).onDrag{NSItemProvider(object:f.id.uuidString as NSString)}.modifier(DropTile{m.dropOnCategory($0,f.id)}).contextMenu{Button(L("Переименовать")){let a=NSAlert();a.messageText=L("Название папки");let t=NSTextField(string:f.name);t.frame=NSRect(x:0,y:0,width:240,height:24);a.accessoryView=t;a.addButton(withTitle:L("Сохранить"));a.addButton(withTitle:L("Отмена"));if a.runModal() == .alertFirstButtonReturn{m.rename(f.id,t.stringValue)}};Button(L("Расформировать папку")){m.dissolve(f);m.category=nil};Button(L("Скрыть папку из LaunchPack")){m.hideFolder(f)}}};Button{m.makeFolder()}label:{Image(systemName:"plus")}.buttonStyle(.borderless)}}
             Divider()
-            if m.query.isEmpty && m.data.config.panel.contains("Избранные") { strip("Закреплённые",favorites,pinned:true) }
-            if m.query.isEmpty && m.data.config.panel.lowercased().contains("недавние") && !recents.isEmpty {strip("Недавние",recents,pinned:false)}
+            if m.query.isEmpty && m.data.config.panel.contains("Избранные") { strip(L("Закреплённые"),favorites,pinned:true) }
+            if m.query.isEmpty && m.data.config.panel.lowercased().contains("недавние") && !recents.isEmpty {strip(L("Недавние"),recents,pinned:false)}
             ScrollView {LazyVGrid(columns:[GridItem(.adaptive(minimum:105,maximum:150),spacing:10)],spacing:10){ForEach(visible){t in TileView(m:m,tile:t,size:78).frame(height:110).modifier(DropTile{m.reorderWindow($0,before:t)})}}.padding(.vertical,8)}
         }.padding(18).frame(maxWidth:.infinity,maxHeight:.infinity).background(VisualBlur()).clipShape(RoundedRectangle(cornerRadius:20))
     }
@@ -565,7 +578,7 @@ struct FolderPanel: View {
     private let columns = Array(repeating: GridItem(.flexible(), spacing:12), count:5)
     var body: some View {
         VStack(spacing:18) {
-            TextField("Название папки", text:$name)
+            TextField(L("Название папки"), text:$name)
                 .textFieldStyle(.plain).font(.system(size:23,weight:.medium))
                 .multilineTextAlignment(.center).focused($editingName)
                 .frame(maxWidth:400).onSubmit { saveName(); editingName=false }
@@ -726,8 +739,8 @@ struct Launcher: View {
             if m.data.config.hideDock == true { LPBackdrop(m:m) } else { Color.clear }
             VStack(spacing:10) {
                 ZStack {
-                    TextField("Поиск приложений",text:$m.query).textFieldStyle(.plain).padding(6).frame(width:260).background(Color.white.opacity(0.09),in:RoundedRectangle(cornerRadius:5)).overlay(RoundedRectangle(cornerRadius:5).strokeBorder(Color.white.opacity(0.20),lineWidth:1))
-                    HStack { Button {m.settings=true} label:{Image(systemName:"gearshape").font(.system(size:17)).padding(6).contentShape(Rectangle())}.buttonStyle(.plain).focusable(false).help("Настройки").contextMenu { Button(m.editing ? "Закончить расстановку" : "Режим расстановки"){m.editing.toggle()}; Menu("Вернуть скрытое"){ ForEach(m.hiddenFolders){f in Button(f.name){m.unhideFolder(f.id)}}; ForEach(m.data.hidden,id:\.self){p in Button(m.apps[p]?.name ?? URL(fileURLWithPath:p).lastPathComponent){m.unhide(p)}}; if m.hiddenFolders.isEmpty && m.data.hidden.isEmpty {Text("Нет скрытых элементов")} } }; Spacer(); Button {m.data.config.full=false;m.refreshWindow()} label:{Image(systemName:"arrow.down.right.and.arrow.up.left")}.help("Оконный режим") }.buttonStyle(.borderless)
+                    TextField(L("Поиск приложений"),text:$m.query).textFieldStyle(.plain).padding(6).frame(width:260).background(Color.white.opacity(0.09),in:RoundedRectangle(cornerRadius:5)).overlay(RoundedRectangle(cornerRadius:5).strokeBorder(Color.white.opacity(0.20),lineWidth:1))
+                    HStack { Button {m.settings=true} label:{Image(systemName:"gearshape").font(.system(size:17)).padding(6).contentShape(Rectangle())}.buttonStyle(.plain).focusable(false).help(L("Настройки")).contextMenu { Button(m.editing ? L("Закончить расстановку") : L("Режим расстановки")){m.editing.toggle()}; Menu(L("Вернуть скрытое")){ ForEach(m.hiddenFolders){f in Button(f.name){m.unhideFolder(f.id)}}; ForEach(m.data.hidden,id:\.self){p in Button(m.apps[p]?.name ?? URL(fileURLWithPath:p).lastPathComponent){m.unhide(p)}}; if m.hiddenFolders.isEmpty && m.data.hidden.isEmpty {Text(L("Нет скрытых элементов"))} } }; Spacer(); Button {m.data.config.full=false;m.refreshWindow()} label:{Image(systemName:"arrow.down.right.and.arrow.up.left")}.help(L("Оконный режим")) }.buttonStyle(.borderless)
                 }.padding(.horizontal,20).padding(.top,12)
                 if panelOn && !vertical && m.data.config.side=="Сверху" {panel}
                 HStack(spacing:12) {if panelOn && vertical && m.data.config.side=="Слева" {panel}; grid.background(GeometryReader { proxy in Color.clear.preference(key:LPGridFrameKey.self,value:proxy.frame(in:.named("LPFull"))) }); if panelOn && vertical && m.data.config.side=="Справа" {panel}}
@@ -799,14 +812,15 @@ struct Launcher: View {
 struct SettingsView:View {
     @ObservedObject var m:Model
     @State private var hiddenQuery = ""
-    var body:some View { VStack(alignment:.leading,spacing:12){Text("Настройки LaunchPack").font(.title2).bold(); ScrollView{Form{
-        Section("Внешний вид") {Toggle("Полноэкранный режим",isOn:$m.data.config.full); Stepper("Столбцов: \(m.data.config.columns)",value:Binding(get:{m.data.config.columns},set:{m.resizeGrid($0,m.data.config.rows)}),in:4...10); Stepper("Строк: \(m.data.config.rows)",value:Binding(get:{m.data.config.rows},set:{m.resizeGrid(m.data.config.columns,$0)}),in:3...7); Slider(value:Binding(get:{Double(m.data.config.iconSize)},set:{m.data.config.iconSize=Int($0)}),in:40...160,step:5){Text("Размер иконок")}; Toggle("Скрывать Dock в полноэкранном режиме",isOn:Binding(get:{m.data.config.hideDock ?? false},set:{m.data.config.hideDock=$0})); Toggle("Названия приложений",isOn:$m.data.config.labels); Toggle("Разрешать пустые ячейки",isOn:Binding(get:{m.gapsAllowed},set:{m.setGaps($0)})); Text("При отключении приложения подтягиваются со следующих страниц. Прежние позиции не восстанавливаются автоматически.").font(.caption).foregroundStyle(.secondary); Picker("Фон",selection:$m.data.config.background){Text("Размытые обои").tag("Размытые обои");Text("Однотонный").tag("Однотонный")}; Slider(value:Binding(get:{Double(m.data.config.blur)},set:{m.data.config.blur=Int($0)}),in:0...100){Text("Затемнение фона")} }
-        Section("Панель") {Picker("Содержимое",selection:$m.data.config.panel){ForEach(["Выключена","Недавние","Избранные","Избранные и недавние"],id:\.self){Text($0)}}; Picker("Расположение",selection:$m.data.config.side){ForEach(["Слева","Сверху","Справа","Снизу"],id:\.self){Text($0)}}}
-        Section("Управление") {Toggle("Закрывать при потере фокуса",isOn:$m.data.config.closeOnBlur); Toggle("Закрывать при клике по фону",isOn:$m.data.config.closeOnBackground); Toggle("Запоминать страницу",isOn:$m.data.config.rememberPage); Button("Включить автозапуск") {do {try SMAppService.mainApp.register();m.status="Автозапуск запрошен"}catch{m.status=error.localizedDescription}}; Button("Выключить автозапуск"){do{try SMAppService.mainApp.unregister();m.status="Автозапуск выключен"}catch{m.status=error.localizedDescription}}; Text("Горячая клавиша: ⌥Пробел. Для папки задержите значок над центром другого на 0,35 с. Между значками — вставка. Option — обмен местами.").font(.caption)}
-        Section("Данные") {Button("Обновить список приложений"){m.scan()}; Button("Экспорт расстановки"){m.backup()}; Button("Импорт расстановки LaunchPack"){m.restore()}; Text(m.status).font(.caption)}
-        Section("Скрытые приложения (\(m.data.hidden.count))") { if m.data.hidden.isEmpty {Text("Нет скрытых приложений").foregroundStyle(.secondary)} else {TextField("Поиск скрытых",text:$hiddenQuery); ForEach(m.data.hidden.filter{hiddenQuery.isEmpty || (m.apps[$0]?.name ?? URL(fileURLWithPath:$0).lastPathComponent).localizedCaseInsensitiveContains(hiddenQuery)},id:\.self){p in HStack{Image(nsImage:m.icon(p)).resizable().frame(width:24,height:24);Text(m.apps[p]?.name ?? URL(fileURLWithPath:p).lastPathComponent);Spacer();Button("Вернуть"){m.unhide(p)}}};Button("Вернуть все"){for p in m.data.hidden {m.unhide(p)}}} }
-        Section("Скрытые папки (\(m.hiddenFolders.count))") { if m.hiddenFolders.isEmpty {Text("Нет скрытых папок").foregroundStyle(.secondary)}; ForEach(m.hiddenFolders){f in HStack{Image(systemName:"folder.fill"); VStack(alignment:.leading){Text(f.name);Text("Приложений: \((f.children ?? []).count)").font(.caption).foregroundStyle(.secondary)};Spacer();Button("Вернуть"){m.unhideFolder(f.id)}}}; if !m.hiddenFolders.isEmpty {Button("Вернуть все папки"){for f in m.hiddenFolders {m.unhideFolder(f.id)}}} }
-    }.formStyle(.grouped)}; HStack{Spacer();Button("Готово"){m.settings=false;m.refreshWindow()}.keyboardShortcut(.defaultAction)}}.padding(20).frame(width:530,height:620) }
+    var body:some View { VStack(alignment:.leading,spacing:12){Text(L("Настройки LaunchPack")).font(.title2).bold(); ScrollView{Form{
+        Picker(L("Язык интерфейса"), selection:$m.language) { Text(L("Как в системе")).tag("auto"); Text("Русский").tag("ru"); Text("English").tag("en") }
+        Section(L("Внешний вид")) {Toggle(L("Полноэкранный режим"),isOn:$m.data.config.full); Stepper(String(format: L("Столбцов: %d"), m.data.config.columns),value:Binding(get:{m.data.config.columns},set:{m.resizeGrid($0,m.data.config.rows)}),in:4...10); Stepper(String(format: L("Строк: %d"), m.data.config.rows),value:Binding(get:{m.data.config.rows},set:{m.resizeGrid(m.data.config.columns,$0)}),in:3...7); Slider(value:Binding(get:{Double(m.data.config.iconSize)},set:{m.data.config.iconSize=Int($0)}),in:40...160,step:5){Text(L("Размер иконок"))}; Toggle(L("Скрывать Dock в полноэкранном режиме"),isOn:Binding(get:{m.data.config.hideDock ?? false},set:{m.data.config.hideDock=$0})); Toggle(L("Названия приложений"),isOn:$m.data.config.labels); Toggle(L("Разрешать пустые ячейки"),isOn:Binding(get:{m.gapsAllowed},set:{m.setGaps($0)})); Text(L("При отключении приложения подтягиваются со следующих страниц. Прежние позиции не восстанавливаются автоматически.")).font(.caption).foregroundStyle(.secondary); Picker(L("Фон"),selection:$m.data.config.background){Text(L("Размытые обои")).tag("Размытые обои");Text(L("Однотонный")).tag("Однотонный")}; Slider(value:Binding(get:{Double(m.data.config.blur)},set:{m.data.config.blur=Int($0)}),in:0...100){Text(L("Затемнение фона"))} }
+        Section(L("Панель")) {Picker(L("Содержимое"),selection:$m.data.config.panel){ForEach(["Выключена","Недавние","Избранные","Избранные и недавние"],id:\.self){Text(L($0)).tag($0)}}; Picker(L("Расположение"),selection:$m.data.config.side){ForEach(["Слева","Сверху","Справа","Снизу"],id:\.self){Text(L($0)).tag($0)}}}
+        Section(L("Управление")) {Toggle(L("Закрывать при потере фокуса"),isOn:$m.data.config.closeOnBlur); Toggle(L("Закрывать при клике по фону"),isOn:$m.data.config.closeOnBackground); Toggle(L("Запоминать страницу"),isOn:$m.data.config.rememberPage); Button(L("Включить автозапуск")) {do {try SMAppService.mainApp.register();m.status=L("Автозапуск запрошен")}catch{m.status=error.localizedDescription}}; Button(L("Выключить автозапуск")){do{try SMAppService.mainApp.unregister();m.status=L("Автозапуск выключен")}catch{m.status=error.localizedDescription}}; Text(L("Горячая клавиша: ⌥Пробел. Для папки задержите значок над центром другого на 0,35 с. Между значками — вставка. Option — обмен местами.")).font(.caption)}
+        Section(L("Данные")) {Button(L("Обновить список приложений")){m.scan()}; Button(L("Экспорт расстановки")){m.backup()}; Button(L("Импорт расстановки LaunchPack")){m.restore()}; Text(m.status).font(.caption)}
+        Section(String(format: L("Скрытые приложения (%d)"), m.data.hidden.count)) { if m.data.hidden.isEmpty {Text(L("Нет скрытых приложений")).foregroundStyle(.secondary)} else {TextField(L("Поиск скрытых"),text:$hiddenQuery); ForEach(m.data.hidden.filter{hiddenQuery.isEmpty || (m.apps[$0]?.name ?? URL(fileURLWithPath:$0).lastPathComponent).localizedCaseInsensitiveContains(hiddenQuery)},id:\.self){p in HStack{Image(nsImage:m.icon(p)).resizable().frame(width:24,height:24);Text(m.apps[p]?.name ?? URL(fileURLWithPath:p).lastPathComponent);Spacer();Button(L("Вернуть")){m.unhide(p)}}};Button(L("Вернуть все")){for p in m.data.hidden {m.unhide(p)}}} }
+        Section(String(format: L("Скрытые папки (%d)"), m.hiddenFolders.count)) { if m.hiddenFolders.isEmpty {Text(L("Нет скрытых папок")).foregroundStyle(.secondary)}; ForEach(m.hiddenFolders){f in HStack{Image(systemName:"folder.fill"); VStack(alignment:.leading){Text(f.name);Text(String(format: L("Приложений: %d"), (f.children ?? []).count)).font(.caption).foregroundStyle(.secondary)};Spacer();Button(L("Вернуть")){m.unhideFolder(f.id)}}}; if !m.hiddenFolders.isEmpty {Button(L("Вернуть все папки")){for f in m.hiddenFolders {m.unhideFolder(f.id)}}} }
+    }.formStyle(.grouped)}; HStack{Spacer();Button(L("Готово")){m.settings=false;m.refreshWindow()}.keyboardShortcut(.defaultAction)}}.padding(20).frame(width:530,height:620) }
 }
 
 final class LPHostingView<Content: View>: NSHostingView<Content> {
@@ -824,11 +838,15 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate {
         NSApp.setActivationPolicy(.regular)
         let w=LPWindow(contentRect:NSRect(x:0,y:0,width:900,height:600),styleMask:[.borderless],backing:.buffered,defer:false); window=w; w.isOpaque=false;w.backgroundColor = .clear;w.hasShadow=true;w.isReleasedWhenClosed=false;w.delegate=self;w.collectionBehavior=[.moveToActiveSpace,.fullScreenAuxiliary];w.contentView=LPHostingView(rootView:Launcher(m:model)); w.hidesOnDeactivate=false; w.ignoresMouseEvents=false;
         model.close={[weak self] in self?.hide()};model.refreshWindow={[weak self] in self?.configure()}
-        let appMenu=NSMenu();let root=NSMenuItem();appMenu.addItem(root);let submenu=NSMenu();root.submenu=submenu;submenu.addItem(withTitle:"Открыть / закрыть",action:#selector(toggle),keyEquivalent:"");submenu.addItem(withTitle:"Настройки…",action:#selector(openSettings),keyEquivalent:",");submenu.addItem(.separator());submenu.addItem(withTitle:"Завершить LaunchPack",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q");NSApp.mainMenu=appMenu
+        rebuildMenu()
+        model.languageChanged = { [weak self] in self?.rebuildMenu() }
         menu=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength);menu.button?.image=NSImage(systemSymbolName:"square.grid.3x3.fill",accessibilityDescription:"LaunchPack");menu.button?.target=self;menu.button?.action=#selector(toggle)
-        var spec=EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyPressed)); InstallEventHandler(GetApplicationEventTarget(),{_,_,_ in DispatchQueue.main.async{(NSApp.delegate as? Delegate)?.toggle()};return noErr},1,&spec,nil,&handler);let id=EventHotKeyID(signature:0x4C504143,id:1);let result=RegisterEventHotKey(UInt32(kVK_Space),UInt32(optionKey),id,GetApplicationEventTarget(),0,&hotkey);if result != noErr {model.status="⌥Пробел недоступна (код \(result)). Проверьте другие приложения и сочетания клавиш."}
+        var spec=EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyPressed)); InstallEventHandler(GetApplicationEventTarget(),{_,_,_ in DispatchQueue.main.async{(NSApp.delegate as? Delegate)?.toggle()};return noErr},1,&spec,nil,&handler);let id=EventHotKeyID(signature:0x4C504143,id:1);let result=RegisterEventHotKey(UInt32(kVK_Space),UInt32(optionKey),id,GetApplicationEventTarget(),0,&hotkey);if result != noErr {model.status=String(format: L("⌥Пробел недоступна (код %d). Проверьте другие приложения и сочетания клавиш."), Int(result))}
         NSEvent.addLocalMonitorForEvents(matching:[.keyDown,.scrollWheel]){[weak self] e in guard let self=self,self.window.isVisible,!self.model.settings else{return e};if e.type == .keyDown && e.keyCode==6 && e.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command) && !e.modifierFlags.contains(.shift) && !e.modifierFlags.contains(.option) { if let editor=self.window.firstResponder as? NSTextView, editor.isFieldEditor {return e}; self.model.undoLayout();return nil };if e.type == .keyDown && e.keyCode==53 {if self.model.folder != nil {self.model.folder=nil}else if !self.model.query.isEmpty{self.model.query=""}else{self.hide()};return nil};if e.type == .scrollWheel && self.handleScroll(e) {return nil};return e}
         if !CommandLine.arguments.contains("--background") {show()}
+    }
+    func rebuildMenu() {
+        let appMenu=NSMenu();let root=NSMenuItem();appMenu.addItem(root);let submenu=NSMenu();root.submenu=submenu;submenu.addItem(withTitle:L("Открыть / закрыть"),action:#selector(toggle),keyEquivalent:"");submenu.addItem(withTitle:L("Настройки…"),action:#selector(openSettings),keyEquivalent:",");submenu.addItem(.separator());submenu.addItem(withTitle:L("Завершить LaunchPack"),action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q");NSApp.mainMenu=appMenu
     }
     var canPage:Bool { window.isVisible && model.data.config.full && model.folder==nil && model.query.isEmpty && !model.settings }
     func pageOnce(_ direction:Int) {
