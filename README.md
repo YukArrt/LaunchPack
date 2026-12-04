@@ -4,12 +4,12 @@
 
 [Русский](README.md) · [English](README_EN.md)
 
-[![Download DMG](https://img.shields.io/badge/Скачать-LaunchPack%200.2.23-3478f6?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.23/LaunchPack-0.2.23.dmg)
+[![Download DMG](https://img.shields.io/badge/Скачать-LaunchPack%200.2.24-3478f6?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.24/LaunchPack-0.2.24.dmg)
 
-**[Скачать DMG напрямую](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.23/LaunchPack-0.2.23.dmg)** · Apple Silicon · около 1 МБ
+**[Скачать DMG напрямую](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.24/LaunchPack-0.2.24.dmg)** · Apple Silicon · около 1 МБ
 
 **Бесплатная настраиваемая замена классического Launchpad для macOS.**  
-Актуальная стабильная версия — **0.2.23**.
+Актуальная стабильная версия — **0.2.24**.
 
 LaunchPack возвращает привычное меню приложений: расставляйте иконки как удобно, объединяйте их в папки и переключайтесь между полноэкранным меню и компактным окном в стиле Spotlight.
 
@@ -22,11 +22,11 @@ LaunchPack возвращает привычное меню приложений
 - Поиск, скрытие и восстановление приложений и папок.
 - Настройка размеров сетки и иконок, локальное сохранение расстановки и резервные копии.
 - Глобальная комбинация ⌥ Option + пробел.
-- Русский интерфейс. Без рекламы, подписок, аналитики и обязательного подключения к интернету.
+- Русский и английский интерфейс, автоматический выбор языка системы и ручное переключение без перезапуска. Без рекламы, подписок, аналитики и обязательного подключения к интернету.
 
 ## Установка
 
-Скачайте [LaunchPack-0.2.23.dmg](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.23/LaunchPack-0.2.23.dmg), откройте образ и перетащите LaunchPack в папку «Программы». Готовая сборка предназначена для Apple Silicon, без нотариального заверения Apple. При первом запуске macOS может запросить подтверждение в разделе «Конфиденциальность и безопасность».
+Скачайте [LaunchPack-0.2.24.dmg](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.24/LaunchPack-0.2.24.dmg), откройте образ и перетащите LaunchPack в папку «Программы». Готовая сборка предназначена для Apple Silicon, без нотариального заверения Apple. При первом запуске macOS может запросить подтверждение в разделе «Конфиденциальность и безопасность».
 
 Для сборки из исходников нужны macOS 13 или новее и Apple Command Line Tools. Проверено на Mac с Apple Silicon; Intel и другие конфигурации отдельно не тестировались.
 
@@ -55,7 +55,7 @@ bash build.sh --install
 
 ## Версии
 
-В 0.2.23 исправлено закрытие оконного режима при потере фокуса. См. [историю изменений](CHANGELOG.md).
+В 0.2.24 добавлены русский и английский языки, автоматическое определение языка системы и переключение в настройках без перезапуска. Предыдущая стабильная [0.2.23](https://github.com/YukArrt/LaunchPack/releases/tag/v0.2.23) сохранена. См. [историю изменений](CHANGELOG.md).
 
 О проблемах и предложениях можно сообщать в [Issues](https://github.com/YukArrt/LaunchPack/issues).
 
