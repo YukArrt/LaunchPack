@@ -4,6 +4,10 @@
 
 [Русский](README.md) · [English](README_EN.md)
 
+[![Download DMG](https://img.shields.io/badge/Download-LaunchPack%200.2.23-3478f6?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.23/LaunchPack-0.2.23.dmg)
+
+**[Download DMG directly](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.23/LaunchPack-0.2.23.dmg)** · Apple Silicon · about 1 MB
+
 **A free, customizable native replacement for classic macOS Launchpad.**  
 Current stable version: **0.2.23**.
 
@@ -20,7 +24,7 @@ Current stable version: **0.2.23**.
 
 ## Installation
 
-Prebuilt packages will be available under [Releases](https://github.com/YukArrt/LaunchPack/releases).
+Download [LaunchPack-0.2.23.dmg](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.23/LaunchPack-0.2.23.dmg), open the disk image and drag LaunchPack into Applications. The prebuilt package targets Apple Silicon and is not notarized by Apple. On first launch, macOS may require approval in Privacy & Security.
 
 To build from source, use macOS 13 or later and Apple Command Line Tools. Tested on Apple Silicon; Intel and other configurations have not been separately tested.
 
