@@ -4,12 +4,12 @@
 
 [Русский](README.md) · [English](README_EN.md)
 
-[![Download DMG](https://img.shields.io/badge/Download-LaunchPack%200.2.23-3478f6?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.23/LaunchPack-0.2.23.dmg)
+[![Download DMG](https://img.shields.io/badge/Download-LaunchPack%200.2.24-3478f6?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.24/LaunchPack-0.2.24.dmg)
 
-**[Download DMG directly](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.23/LaunchPack-0.2.23.dmg)** · Apple Silicon · about 1 MB
+**[Download DMG directly](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.24/LaunchPack-0.2.24.dmg)** · Apple Silicon · about 1 MB
 
 **A free, customizable native replacement for classic macOS Launchpad.**  
-Current stable version: **0.2.23**.
+Current stable version: **0.2.24**.
 
 ## Features
 
@@ -20,11 +20,11 @@ Current stable version: **0.2.23**.
 - Search, hide and restore apps and folders.
 - Custom grid and icon sizes, local settings and layout backups.
 - Global Option–Space shortcut.
-- Russian application interface. No ads, subscriptions, analytics or required internet connection.
+- Russian and English interface, automatic system language detection and manual switching without restarting. No ads, subscriptions, analytics or required internet connection.
 
 ## Installation
 
-Download [LaunchPack-0.2.23.dmg](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.23/LaunchPack-0.2.23.dmg), open the disk image and drag LaunchPack into Applications. The prebuilt package targets Apple Silicon and is not notarized by Apple. On first launch, macOS may require approval in Privacy & Security.
+Download [LaunchPack-0.2.24.dmg](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.24/LaunchPack-0.2.24.dmg), open the disk image and drag LaunchPack into Applications. The prebuilt package targets Apple Silicon and is not notarized by Apple. On first launch, macOS may require approval in Privacy & Security.
 
 To build from source, use macOS 13 or later and Apple Command Line Tools. Tested on Apple Silicon; Intel and other configurations have not been separately tested.
 
@@ -42,6 +42,6 @@ Option–Space: open or close. Esc: dismiss folder or launcher. Horizontal swipe
 
 ## Release notes
 
-0.2.23 fixes automatic dismissal of the windowed launcher when it loses focus. See [CHANGELOG](CHANGELOG.md). Please report issues and suggestions in [Issues](https://github.com/YukArrt/LaunchPack/issues).
+0.2.24 adds Russian and English localization, automatic system language detection, and live language switching in Settings. The previous stable [0.2.23](https://github.com/YukArrt/LaunchPack/releases/tag/v0.2.23) remains available. See [CHANGELOG](CHANGELOG.md). Please report issues and suggestions in [Issues](https://github.com/YukArrt/LaunchPack/issues).
 
 **Created by YukArt.** An independent project, not affiliated with Apple.
