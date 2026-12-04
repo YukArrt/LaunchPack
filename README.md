@@ -4,6 +4,10 @@
 
 [Русский](README.md) · [English](README_EN.md)
 
+[![Download DMG](https://img.shields.io/badge/Скачать-LaunchPack%200.2.23-3478f6?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.23/LaunchPack-0.2.23.dmg)
+
+**[Скачать DMG напрямую](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.23/LaunchPack-0.2.23.dmg)** · Apple Silicon · около 1 МБ
+
 **Бесплатная настраиваемая замена классического Launchpad для macOS.**  
 Актуальная стабильная версия — **0.2.23**.
 
@@ -22,7 +26,7 @@ LaunchPack возвращает привычное меню приложений
 
 ## Установка
 
-Готовые сборки будут доступны в разделе [Releases](https://github.com/YukArrt/LaunchPack/releases).
+Скачайте [LaunchPack-0.2.23.dmg](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.23/LaunchPack-0.2.23.dmg), откройте образ и перетащите LaunchPack в папку «Программы». Готовая сборка предназначена для Apple Silicon, без нотариального заверения Apple. При первом запуске macOS может запросить подтверждение в разделе «Конфиденциальность и безопасность».
 
 Для сборки из исходников нужны macOS 13 или новее и Apple Command Line Tools. Проверено на Mac с Apple Silicon; Intel и другие конфигурации отдельно не тестировались.
 
