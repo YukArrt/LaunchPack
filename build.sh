@@ -10,6 +10,10 @@ SDK=$(xcrun --sdk macosx --show-sdk-path)
 xcrun swiftc -swift-version 5 -O -target "$ARCH-apple-macos13.0" -sdk "$SDK" Sources/main.swift -o "$APP/Contents/MacOS/LaunchPack" -framework AppKit -framework SwiftUI -framework Carbon -framework ServiceManagement -framework CoreFoundation
 cp Info.plist "$APP/Contents/Info.plist"
 if [[ -f Resources/AppIcon.icns ]]; then cp Resources/AppIcon.icns "$APP/Contents/Resources/"; fi
+for lang in ru en; do
+  mkdir -p "$APP/Contents/Resources/$lang.lproj"
+  cp "Resources/$lang.lproj/Localizable.strings" "$APP/Contents/Resources/$lang.lproj/"
+done
 codesign --force --sign - "$APP"
 codesign --verify "$APP"
 echo "Готово: $APP"
