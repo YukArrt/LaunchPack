@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+<linearGradient id="base" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#eeeef2"/></linearGradient>
+<linearGradient id="p" x2="0" y2="1"><stop stop-color="#c7a8fa"/><stop offset="1" stop-color="#a27be8"/></linearGradient>
+<linearGradient id="b" x2="0" y2="1"><stop stop-color="#8bdefa"/><stop offset="1" stop-color="#53b5ed"/></linearGradient>
+<linearGradient id="g" x2="0" y2="1"><stop stop-color="#80edc5"/><stop offset="1" stop-color="#43ca99"/></linearGradient>
+<linearGradient id="o" x2="0" y2="1"><stop stop-color="#ffbd65"/><stop offset="1" stop-color="#ff9339"/></linearGradient>
+<linearGradient id="y" x2="0" y2="1"><stop stop-color="#ffea89"/><stop offset="1" stop-color="#ffd34e"/></linearGradient>
+<linearGradient id="pk" x2="0" y2="1"><stop stop-color="#ffa5cf"/><stop offset="1" stop-color="#ed72b3"/></linearGradient>
+<linearGradient id="l" x2="0" y2="1"><stop stop-color="#c9c2ff"/><stop offset="1" stop-color="#a395f4"/></linearGradient>
+<linearGradient id="bb" x2="0" y2="1"><stop stop-color="#a6c6fc"/><stop offset="1" stop-color="#7f99e9"/></linearGradient>
+<linearGradient id="red" x2="0" y2="1"><stop stop-color="#ff4745"/><stop offset="1" stop-color="#e1082b"/></linearGradient>
+<linearGradient id="leaf" x2="0" y2="1"><stop stop-color="#80d64b"/><stop offset="1" stop-color="#36a938"/></linearGradient>
+</defs>
+<rect x="99" y="106" width="826" height="826" rx="203" fill="#000" opacity=".09"/>
+<rect x="99" y="99" width="826" height="826" rx="203" fill="url(#base)" stroke="#e4e4e9" stroke-width="2"/>
+<g stroke="#fff" stroke-opacity=".35" stroke-width="1.5">
+<rect x="218" y="224" width="174" height="174" rx="52" fill="url(#p)"/>
+<rect x="425" y="224" width="174" height="174" rx="52" fill="url(#b)"/>
+<rect x="632" y="224" width="174" height="174" rx="52" fill="url(#g)"/>
+<rect x="218" y="431" width="174" height="174" rx="52" fill="url(#o)"/>
+<rect x="632" y="431" width="174" height="174" rx="52" fill="url(#y)"/>
+<rect x="218" y="638" width="174" height="174" rx="52" fill="url(#pk)"/>
+<rect x="425" y="638" width="174" height="174" rx="52" fill="url(#l)"/>
+<rect x="632" y="638" width="174" height="174" rx="52" fill="url(#bb)"/>
+</g>
+<g transform="translate(512 513) scale(1.1446) translate(-511.5 -517.7)">
+<path fill="url(#red)" d="M456.20 482.90 C452.61 485.91 449.63 489.69 447.20 493.70 C444.48 498.18 442.61 503.15 440.90 508.10 C439.90 510.99 439.30 514.05 439.10 517.10 C438.69 523.39 438.58 529.72 439.10 536.00 C439.48 540.57 440.56 545.08 441.80 549.50 C443.26 554.71 444.96 559.88 447.20 564.80 C449.48 569.81 452.29 574.59 455.30 579.20 C457.40 582.42 459.78 585.48 462.50 588.20 C465.81 591.51 469.25 594.84 473.30 597.20 C476.58 599.11 480.34 600.31 484.10 600.80 C487.39 601.23 490.79 600.70 494.00 599.90 C498.05 598.89 501.72 596.66 505.70 595.40 C507.44 594.85 509.28 594.50 511.10 594.50 C515.01 594.50 518.98 594.55 522.80 595.40 C527.15 596.37 531.01 599.09 535.40 599.90 C539.23 600.61 543.30 600.78 547.10 599.90 C551.29 598.93 555.49 597.24 558.80 594.50 C564.37 589.89 568.87 584.08 573.20 578.30 C576.10 574.43 578.31 570.06 580.40 565.70 C581.92 562.53 582.80 559.10 584.00 555.80 C583.70 555.20 583.40 554.60 583.10 554.00 C580.70 552.80 578.03 552.03 575.90 550.40 C572.87 548.08 570.30 545.19 567.80 542.30 C566.38 540.67 565.07 538.88 564.20 536.90 C562.94 534.03 561.89 531.01 561.50 527.90 C560.98 523.73 561.10 519.48 561.50 515.30 C561.71 513.13 562.37 510.98 563.30 509.00 C564.79 505.83 566.35 502.59 568.70 500.00 C572.13 496.21 576.50 493.40 580.40 490.10 C579.80 488.90 579.55 487.45 578.60 486.50 C575.29 483.19 571.60 480.24 567.80 477.50 C566.17 476.32 564.31 475.44 562.40 474.80 C558.88 473.63 555.30 472.36 551.60 472.10 C546.80 471.76 541.88 471.89 537.20 473.00 C530.37 474.62 524.25 478.65 517.40 480.20 C514.75 480.80 511.90 480.07 509.30 479.30 C503.74 477.65 498.72 474.41 493.10 473.00 C489.02 471.98 484.70 471.78 480.50 472.10 C476.80 472.38 473.09 473.29 469.70 474.80 C464.90 476.93 460.22 479.52 456.20 482.90 Z"/>
+<path fill="url(#leaf)" d="M548.90 434.30 C545.00 435.20 541.00 435.73 537.20 437.00 C534.65 437.85 532.19 439.05 530.00 440.60 C527.05 442.68 524.16 444.98 521.90 447.80 C519.30 451.05 517.38 454.83 515.60 458.60 C514.67 460.57 514.11 462.74 513.80 464.90 C513.50 466.98 513.80 469.10 513.80 471.20 C516.20 471.20 518.62 471.52 521.00 471.20 C523.16 470.91 525.30 470.28 527.30 469.40 C530.13 468.16 532.96 466.80 535.40 464.90 C538.41 462.56 541.41 460.00 543.50 456.80 C546.00 452.97 547.32 448.49 548.90 444.20 C549.43 442.76 549.80 441.23 549.80 439.70 C549.80 437.88 549.20 436.10 548.90 434.30 Z"/>
+</g>
+</svg>
