@@ -190,7 +190,7 @@ final class Model: ObservableObject {
         for p in d.pages.indices { let previous = d.pages[p]; d.pages[p] = [:]; for (k,t) in previous.sorted(by:{$0.key<$1.key}) { let r=k/old, c=k%old; if r<rows && c<columns && r*columns+c<cap {d.pages[p][r*columns+c]=t} else {overflow.append(t)} } }; for t in overflow {insert(t,into:&d)}; pack(&d); d.page=min(max(0,d.page),d.pages.count-1); pageOffset=0; var transaction=Transaction(); transaction.disablesAnimations=true; withTransaction(transaction){data=d}
     }
     var folders: [Tile] { let base=data.pages.flatMap { $0.sorted{$0.key<$1.key}.map{$0.value} }.filter{$0.isFolder}; var seen=Set<UUID>(); return ((data.categoryOrder ?? []) + base.map(\.id)).filter{seen.insert($0).inserted}.compactMap{id in base.first{$0.id==id}} }
-    func dropOnCategory(_ id:UUID,_ target:UUID,after:Bool=false) {
+    func dropOnCategory(_ id:UUID,_ target:UUID,after:Bool=false,animated:Bool=true) {
         if folders.contains(where:{$0.id==id}) {
             guard id != target else{return}
             let original=folders.map(\.id)
@@ -198,7 +198,8 @@ final class Model: ObservableObject {
             guard let i=order.firstIndex(of:target) else{return}
             order.insert(id,at:i+(after ? 1:0))
             guard order != original else{return}
-            rememberLayout();withAnimation(.easeInOut(duration:0.22)){data.categoryOrder=order}
+            rememberLayout()
+            if animated {withAnimation(.easeInOut(duration:0.22)){data.categoryOrder=order}} else {data.categoryOrder=order}
         } else {putInFolder(id,target)}
     }
     var orderedApps: [Tile] {
@@ -206,14 +207,14 @@ final class Model: ObservableObject {
         let paths = (data.windowOrder ?? []) + base.compactMap(\.path)
         var seen=Set<String>(); return paths.filter{seen.insert($0).inserted && !hiddenPaths.contains($0)}.compactMap{apps[$0]}
     }
-    func reorderWindow(_ id:UUID, before target:Tile, after:Bool=false) {
+    func reorderWindow(_ id:UUID, before target:Tile, after:Bool=false, animated:Bool=true) {
         guard let source=orderedApps.first(where:{$0.id==id})?.path, let dest=target.path, source != dest else{return}
         let original=orderedApps.compactMap(\.path)
         var paths=original; paths.removeAll{$0==source}
         guard let i=paths.firstIndex(of:dest) else{return}
         paths.insert(source,at:i+(after ? 1:0))
         guard paths != original else{return}
-        rememberLayout();withAnimation(.easeInOut(duration:0.22)){data.windowOrder=paths}
+        rememberLayout();if animated {withAnimation(.easeInOut(duration:0.22)){data.windowOrder=paths}} else {data.windowOrder=paths}
     }
     func reorderFavorite(_ id:UUID, before target:String?, animated:Bool = true) {
         guard let path=orderedApps.first(where:{$0.id==id})?.path, path != target else{return}
@@ -467,6 +468,7 @@ struct PinnedStrip: View {
                 HStack(spacing:8) {
                     ForEach(Array(tiles.enumerated()),id: \.element.id) { index,t in
                         TileView(m:m,tile:t,size:56,nativeDrag:false).frame(width:tileWidth,height:tileHeight)
+                            .modifier(CompactMeasure(key:"pin-"+t.id.uuidString))
                             .opacity(moving?.id == t.id ? 0 : 1)
                             .offset(x:offset(index,t))
                             .gesture(DragGesture(minimumDistance:6,coordinateSpace:.named("LPPinnedStrip"))
@@ -505,8 +507,112 @@ struct PinnedStrip: View {
         }.frame(height:tileHeight)
     }
 }
+private enum CompactMoveKind {case tab,app}
+private struct CompactMoving {
+    let tile:Tile
+    let kind:CompactMoveKind
+    let items:[Tile]
+    let origin:Int
+    let size:CGSize
+}
+private struct CompactFrames:PreferenceKey {
+    static var defaultValue:[String:CGRect]=[:]
+    static func reduce(value:inout [String:CGRect],nextValue:()->[String:CGRect]){value.merge(nextValue(),uniquingKeysWith:{_,new in new})}
+}
+private struct CompactMeasure:ViewModifier {
+    let key:String
+    func body(content:Content)->some View {
+        content.background(GeometryReader { g in Color.clear.preference(key:CompactFrames.self,value:[key:g.frame(in:.named("LPCompactDrag"))]) })
+    }
+}
 struct CompactLauncher: View {
     @ObservedObject var m:Model
+    @State private var frames:[String:CGRect]=[:]
+    @State private var drag:CompactMoving?=nil
+    @State private var destination:Int=0
+    @State private var point:CGPoint = .zero
+    @State private var settling=false
+    @State private var external:String?=nil
+    private func key(_ tile:Tile,_ kind:CompactMoveKind)->String { (kind == .tab ? "tab-":"app-")+tile.id.uuidString }
+    private func items(_ kind:CompactMoveKind)->[Tile] {kind == .tab ? m.folders:visible}
+    private func region(_ kind:CompactMoveKind)->CGRect {frames[kind == .tab ? "tabs":"grid"] ?? .zero}
+    private func planned(_ d:CompactMoving)->[Tile] {
+        var list=d.items.filter{$0.id != d.tile.id}
+        list.insert(d.tile,at:min(destination,list.count))
+        return list
+    }
+    private func position(_ tile:Tile,_ d:CompactMoving)->CGRect? {
+        guard let i=planned(d).firstIndex(where:{$0.id==tile.id}) else{return nil}
+        if d.kind == .app {return frames[key(d.items[i],.app)]}
+        guard let first=d.items.first, let origin=frames[key(first,.tab)] else{return nil}
+        var x=origin.minX
+        for t in planned(d).prefix(i) {x += (frames[key(t,.tab)]?.width ?? 0)+7}
+        guard let f=frames[key(tile,.tab)] else{return nil}
+        return CGRect(x:x,y:f.minY,width:f.width,height:f.height)
+    }
+    private func displacement(_ tile:Tile,kind:CompactMoveKind)->CGSize {
+        guard let d=drag,d.kind==kind,d.tile.id != tile.id,
+              let original=frames[key(tile,kind)],let next=position(tile,d) else{return .zero}
+        return CGSize(width:next.midX-original.midX,height:next.midY-original.midY)
+    }
+    private func targetIndex(_ p:CGPoint,_ d:CompactMoving)->Int {
+        let candidates=d.items.enumerated().compactMap { i,t -> (Int,CGRect)? in
+            guard let f=frames[key(t,d.kind)],f.intersects(region(d.kind)) else{return nil};return (i,f)
+        }
+        if d.kind == .tab {return candidates.min{abs($0.1.midX-p.x)<abs($1.1.midX-p.x)}?.0 ?? destination}
+        return candidates.min{hypot($0.1.midX-p.x,$0.1.midY-p.y)<hypot($1.1.midX-p.x,$1.1.midY-p.y)}?.0 ?? destination
+    }
+    private func externalTarget(_ p:CGPoint,_ d:CompactMoving)->String? {
+        guard d.kind == .app else{return nil}
+        if let tab=m.folders.first(where:{frames[key($0,.tab)]?.contains(p)==true && region(.tab).contains(p)}) {return key(tab,.tab)}
+        if frames["pinned"]?.contains(p)==true {return "pinned"}
+        return nil
+    }
+    private func changed(_ tile:Tile,kind:CompactMoveKind,value:DragGesture.Value) {
+        guard !settling else{return}
+        if drag == nil {
+            let list=items(kind)
+            guard let i=list.firstIndex(where:{$0.id==tile.id}),let f=frames[key(tile,kind)] else{return}
+            drag=CompactMoving(tile:tile,kind:kind,items:list,origin:i,size:f.size)
+            destination=i
+        }
+        guard let d=drag,d.tile.id==tile.id,d.kind==kind else{return}
+        point=value.location
+        let cross=externalTarget(point,d)
+        let next=region(kind).contains(point) ? targetIndex(point,d):d.origin
+        if next != destination || cross != external {withAnimation(.easeInOut(duration:0.18)){destination=next;external=cross}}
+    }
+    private func ended(_ tile:Tile,kind:CompactMoveKind,value:DragGesture.Value) {
+        guard let d=drag,d.tile.id==tile.id,d.kind==kind,!settling else{return}
+        let cross=externalTarget(value.location,d)
+        if let cross=cross {
+            var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+            withTransaction(transaction){drag=nil;external=nil}
+            if cross == "pinned" {
+                let target=favorites.first(where:{f in frames["pin-"+f.id.uuidString].map{value.location.x < $0.midX} ?? false})
+                m.reorderFavorite(tile.id,before:target?.path)
+            } else if let folder=m.folders.first(where:{key($0,.tab)==cross}) {m.putInFolder(tile.id,folder.id)}
+            return
+        }
+        let next=region(kind).contains(value.location) ? targetIndex(value.location,d):d.origin
+        settling=true
+        withAnimation(.easeInOut(duration:0.24)){destination=next;external=nil
+            if let f=position(tile,d){point=CGPoint(x:f.midX,y:f.midY)}
+        }
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.25) {
+            guard drag?.tile.id==tile.id,settling else{return}
+            var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+            withTransaction(transaction){
+                if next != d.origin {
+                    let target=d.items[next]
+                    if kind == .tab {m.dropOnCategory(tile.id,target.id,after:next>d.origin,animated:false)}
+                    else {m.reorderWindow(tile.id,before:target,after:next>d.origin,animated:false)}
+                }
+                drag=nil;settling=false;external=nil
+            }
+        }
+    }
+    private func cancelDrag(){drag=nil;settling=false;external=nil}
     var visible:[Tile] {
         if !m.query.isEmpty {return m.orderedApps.filter{$0.name.localizedCaseInsensitiveContains(m.query)}}
         if let id=m.category,let f=m.folders.first(where:{$0.id==id}) {let ids=Set((f.children ?? []).map(\.id));return m.orderedApps.filter{ids.contains($0.id)}}
@@ -519,19 +625,64 @@ struct CompactLauncher: View {
             Capsule().fill(Color.secondary.opacity(0.45)).frame(width:44,height:4).frame(maxWidth:.infinity).frame(height:14).overlay(WindowDragHandle()).help(L("Переместить окно"))
             HStack(spacing:12){Image(systemName:"magnifyingglass").foregroundStyle(.secondary);TextField(L("Поиск приложений"),text:$m.query).textFieldStyle(.plain).font(.title2); Button{m.settings=true}label:{Image(systemName:"gearshape").font(.system(size:17)).padding(4)}.buttonStyle(.plain).focusable(false).help(L("Настройки")).contextMenu{Menu(L("Вернуть скрытое")){ForEach(m.hiddenFolders){f in Button(f.name){m.unhideFolder(f.id)}};ForEach(m.data.hidden,id:\.self){p in Button(m.apps[p]?.name ?? URL(fileURLWithPath:p).lastPathComponent){m.unhide(p)}};if m.hiddenFolders.isEmpty && m.data.hidden.isEmpty {Text(L("Нет скрытых элементов"))}}};Button{m.data.config.full=true;m.refreshWindow()}label:{Image(systemName:"arrow.up.left.and.arrow.down.right")}.help(L("На весь экран"));Button{m.close()}label:{Image(systemName:"xmark.circle")}.help(L("Закрыть"))}.buttonStyle(.borderless).padding(8)
             Divider()
-            ScrollView(.horizontal,showsIndicators:false){HStack(spacing:7){chip(L("Все"),nil);ForEach(m.folders){f in chip(f.name,f.id).onDrag{NSItemProvider(object:f.id.uuidString as NSString)}.modifier(CompactInsertionTarget(action:{id,after in m.dropOnCategory(id,f.id,after:after)})).contextMenu{Button(L("Переименовать")){let a=NSAlert();a.messageText=L("Название папки");let t=NSTextField(string:f.name);t.frame=NSRect(x:0,y:0,width:240,height:24);a.accessoryView=t;a.addButton(withTitle:L("Сохранить"));a.addButton(withTitle:L("Отмена"));if a.runModal() == .alertFirstButtonReturn{m.rename(f.id,t.stringValue)}};Button(L("Расформировать папку")){m.dissolve(f);m.category=nil};Button(L("Скрыть папку из LaunchPack")){m.hideFolder(f)}}};Button{m.makeFolder()}label:{Image(systemName:"plus")}.buttonStyle(.borderless)}}
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack(spacing:7) {
+                    chip(L("Все"),nil)
+                    ForEach(m.folders){f in
+                        chip(f.name,f.id)
+                            .modifier(CompactMeasure(key:"tab-"+f.id.uuidString))
+                            .opacity(drag?.tile.id == f.id ? 0:1)
+                            .offset(displacement(f,kind:.tab))
+                            .gesture(DragGesture(minimumDistance:6,coordinateSpace:.named("LPCompactDrag")).onChanged{changed(f,kind:.tab,value:$0)}.onEnded{ended(f,kind:.tab,value:$0)})
+                            .modifier(CompactInsertionTarget(action:{id,after in m.dropOnCategory(id,f.id,after:after)}))
+                            .contextMenu{Button(L("Переименовать")){let a=NSAlert();a.messageText=L("Название папки");let t=NSTextField(string:f.name);t.frame=NSRect(x:0,y:0,width:240,height:24);a.accessoryView=t;a.addButton(withTitle:L("Сохранить"));a.addButton(withTitle:L("Отмена"));if a.runModal() == .alertFirstButtonReturn{m.rename(f.id,t.stringValue)}};Button(L("Расформировать папку")){m.dissolve(f);m.category=nil};Button(L("Скрыть папку из LaunchPack")){m.hideFolder(f)}}
+                    }
+                    Button{m.makeFolder()}label:{Image(systemName:"plus")}.buttonStyle(.borderless)
+                }
+            }.modifier(CompactMeasure(key:"tabs"))
             Divider()
             if m.query.isEmpty && m.data.config.panel.contains("Избранные") { strip(L("Закреплённые"),favorites,pinned:true) }
             if m.query.isEmpty && m.data.config.panel.lowercased().contains("недавние") && !recents.isEmpty {strip(L("Недавние"),recents,pinned:false)}
-            ScrollView {LazyVGrid(columns:[GridItem(.adaptive(minimum:105,maximum:150),spacing:10)],spacing:10){ForEach(visible){t in TileView(m:m,tile:t,size:78).frame(height:110).modifier(CompactInsertionTarget(action:{id,after in m.reorderWindow(id,before:t,after:after)}))}}.padding(.vertical,8)}
-        }.padding(18).frame(maxWidth:.infinity,maxHeight:.infinity).background(VisualBlur()).clipShape(RoundedRectangle(cornerRadius:20))
+            ScrollView {
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:105,maximum:150),spacing:10)],spacing:10) {
+                    ForEach(visible){t in
+                        TileView(m:m,tile:t,size:78,nativeDrag:!m.query.isEmpty).frame(height:110)
+                            .modifier(CompactMeasure(key:"app-"+t.id.uuidString))
+                            .opacity(drag?.tile.id == t.id ? 0:1)
+                            .offset(displacement(t,kind:.app))
+                            .gesture(DragGesture(minimumDistance:6,coordinateSpace:.named("LPCompactDrag")).onChanged{if m.query.isEmpty {changed(t,kind:.app,value:$0)}}.onEnded{if m.query.isEmpty {ended(t,kind:.app,value:$0)}})
+                            .modifier(CompactInsertionTarget(action:{id,after in if m.query.isEmpty {m.reorderWindow(id,before:t,after:after)}}))
+                    }
+                }.padding(.vertical,8)
+            }.modifier(CompactMeasure(key:"grid"))
+        }.padding(18).frame(maxWidth:.infinity,maxHeight:.infinity).background(VisualBlur())
+        .overlay(alignment:.topLeading) {
+            if let d=drag {
+                if !settling,external==nil,let f=position(d.tile,d) {
+                    Capsule().fill(Color.accentColor).frame(width:3,height:d.kind == .tab ? f.height:65).position(x:f.minX-3,y:f.midY).allowsHitTesting(false)
+                }
+                if let cross=external,let f=frames[cross] {
+                    RoundedRectangle(cornerRadius:8).strokeBorder(Color.accentColor,lineWidth:2).frame(width:f.width,height:f.height).position(x:f.midX,y:f.midY).allowsHitTesting(false)
+                }
+                Group {
+                    if d.kind == .tab {chip(d.tile.name,d.tile.id)}
+                    else {TileView(m:m,tile:d.tile,size:78,nativeDrag:false)}
+                }.frame(width:d.size.width,height:d.size.height).position(point).allowsHitTesting(false)
+            }
+        }
+        .coordinateSpace(name:"LPCompactDrag")
+        .onPreferenceChange(CompactFrames.self){frames=$0}
+        .onChange(of:m.category){_ in cancelDrag()}
+        .onChange(of:m.query){_ in cancelDrag()}
+        .onDisappear{cancelDrag()}
+        .clipShape(RoundedRectangle(cornerRadius:20))
     }
     func chip(_ name:String,_ id:UUID?)->some View {Button{m.category=id;m.query=""}label:{Text(name).padding(.horizontal,12).padding(.vertical,7).background(Color.primary.opacity(m.category==id ? 0.22:0.08),in:RoundedRectangle(cornerRadius:8))}.buttonStyle(.plain)}
     func strip(_ title:String,_ tiles:[Tile],pinned:Bool)->some View {
         VStack(alignment:.leading,spacing:5) {
             Text(title).font(.caption).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading).modifier(DropTile{if pinned{m.reorderFavorite($0,before:nil)}})
             if pinned {
-                PinnedStrip(m:m,tiles:tiles)
+                PinnedStrip(m:m,tiles:tiles).modifier(CompactMeasure(key:"pinned"))
             } else {
                 ScrollView(.horizontal,showsIndicators:false) { HStack(spacing:8) { ForEach(tiles) { t in TileView(m:m,tile:t,size:56).frame(width:95,height:83) } } }
             }
