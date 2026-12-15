@@ -525,6 +525,77 @@ private struct CompactMeasure:ViewModifier {
         content.background(GeometryReader { g in Color.clear.preference(key:CompactFrames.self,value:[key:g.frame(in:.named("LPCompactDrag"))]) })
     }
 }
+// One mouse sequence for the entire tab rail, not one monitor per chip.
+// Keep the original selection stable until mouse-up or the drag threshold.
+private struct CompactTabMouseTracker: NSViewRepresentable {
+    var hit: (CGPoint) -> UUID?
+    var changed: (UUID,CGPoint) -> Void
+    var ended: (UUID,CGPoint) -> Void
+    var clicked: (UUID) -> Void
+
+    final class Tracker: NSView {
+        var hit: (CGPoint) -> UUID? = {_ in nil}
+        var changed: (UUID,CGPoint) -> Void = {_,_ in}
+        var ended: (UUID,CGPoint) -> Void = {_,_ in}
+        var clicked: (UUID) -> Void = {_ in}
+        private var monitor: Any?
+        private var activeID: UUID?
+        private var start: CGPoint = .zero
+        private var dragging = false
+
+        override func hitTest(_ point: NSPoint) -> NSView? {nil}
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stop()
+            guard window != nil else{return}
+            monitor=NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.leftMouseDragged,.leftMouseUp]) { [weak self] event in
+                guard let self=self else{return event}
+                return self.handle(event)
+            }
+        }
+        func stop() {
+            if let monitor=monitor {NSEvent.removeMonitor(monitor)}
+            monitor=nil;activeID=nil;dragging=false
+        }
+        deinit {if let monitor=monitor {NSEvent.removeMonitor(monitor)}}
+        private func handle(_ event:NSEvent)->NSEvent? {
+            guard let w=window,w.isVisible,event.window === w,let root=w.contentView else{return event}
+            let p=root.convert(event.locationInWindow,from:nil)
+            let point=CGPoint(x:p.x-root.bounds.minX,y:root.isFlipped ? p.y-root.bounds.minY:root.bounds.maxY-p.y)
+            switch event.type {
+            case .leftMouseDown:
+                activeID=nil;dragging=false
+                guard !isHiddenOrHasHiddenAncestor,
+                      !event.modifierFlags.contains(.control),
+                      visibleRect.contains(convert(event.locationInWindow,from:nil)),
+                      let id=hit(point) else{return event}
+                activeID=id;start=point
+                return nil
+            case .leftMouseDragged:
+                guard let id=activeID else{return event}
+                if !dragging && hypot(point.x-start.x,point.y-start.y)>=7 {dragging=true}
+                if dragging {changed(id,point)}
+                return nil
+            case .leftMouseUp:
+                guard let id=activeID else{return event}
+                let wasDragging=dragging
+                activeID=nil;dragging=false
+                if wasDragging {ended(id,point)}
+                else if hit(point)==id {
+                    let action=clicked
+                    DispatchQueue.main.async {action(id)}
+                }
+                return nil
+            default:return event
+            }
+        }
+    }
+    func makeNSView(context:Context)->Tracker {Tracker()}
+    func updateNSView(_ view:Tracker,context:Context) {
+        view.hit=hit;view.changed=changed;view.ended=ended;view.clicked=clicked
+    }
+    static func dismantleNSView(_ view:Tracker,coordinator:()) {view.stop()}
+}
 struct CompactLauncher: View {
     @ObservedObject var m:Model
     @State private var frames:[String:CGRect]=[:]
@@ -680,13 +751,25 @@ struct CompactLauncher: View {
                             .opacity(drag?.tile.id == f.id ? 0:1)
                             .offset(displacement(f,kind:.tab))
                             .modifier(CompactMeasure(key:"tab-"+f.id.uuidString))
-                            .background(FolderMouseTracker(changed:{changed(f,kind:.tab,location:$0)},ended:{ended(f,kind:.tab,location:$0)},clicked:{if !settling {m.category=f.id;m.query=""}}))
                             .modifier(CompactInsertionTarget(action:{id,after in m.dropOnCategory(id,f.id,after:after)}))
                             .contextMenu{Button(L("Переименовать")){let a=NSAlert();a.messageText=L("Название папки");let t=NSTextField(string:f.name);t.frame=NSRect(x:0,y:0,width:240,height:24);a.accessoryView=t;a.addButton(withTitle:L("Сохранить"));a.addButton(withTitle:L("Отмена"));if a.runModal() == .alertFirstButtonReturn{m.rename(f.id,t.stringValue)}};Button(L("Расформировать папку")){m.dissolve(f);m.category=nil};Button(L("Скрыть папку из LaunchPack")){m.hideFolder(f)}}
                     }
                     Button{m.makeFolder()}label:{Image(systemName:"plus")}.buttonStyle(.borderless)
                 }
             }.modifier(CompactMeasure(key:"tabs"))
+            .background(CompactTabMouseTracker(
+                hit:{p in
+                    guard !settling,drag==nil,!m.settings,region(.tab).contains(p) else{return nil}
+                    return m.folders.first(where:{frames[key($0,.tab)]?.contains(p)==true})?.id
+                },
+                changed:{id,p in if let f=m.folders.first(where:{$0.id==id}){changed(f,kind:.tab,location:p)}},
+                ended:{id,p in if let f=m.folders.first(where:{$0.id==id}){ended(f,kind:.tab,location:p)}},
+                clicked:{id in
+                    guard m.folders.contains(where:{$0.id==id}) else{return}
+                    m.query="";m.category=id
+                    NSLog("LaunchPack compact tab click: %@",id.uuidString)
+                }
+            ))
             Divider()
             if m.query.isEmpty && m.data.config.panel.contains("Избранные") { strip(L("Закреплённые"),favorites,pinned:true) }
             if m.query.isEmpty && m.data.config.panel.lowercased().contains("недавние") && !recents.isEmpty {strip(L("Недавние"),recents,pinned:false)}
