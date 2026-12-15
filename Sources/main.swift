@@ -528,12 +528,18 @@ private struct CompactMeasure:ViewModifier {
 struct CompactLauncher: View {
     @ObservedObject var m:Model
     @State private var frames:[String:CGRect]=[:]
+    @State private var tabDragFrames:[String:CGRect]=[:]
     @State private var drag:CompactMoving?=nil
     @State private var destination:Int=0
     @State private var point:CGPoint = .zero
     @State private var settling=false
     @State private var external:String?=nil
     private func key(_ tile:Tile,_ kind:CompactMoveKind)->String { (kind == .tab ? "tab-":"app-")+tile.id.uuidString }
+    private func slotFrame(_ tile:Tile,_ kind:CompactMoveKind)->CGRect? {
+        let k=key(tile,kind)
+        if kind == .tab, let f=tabDragFrames[k] {return f}
+        return frames[k]
+    }
     private func items(_ kind:CompactMoveKind)->[Tile] {kind == .tab ? m.folders:visible}
     private func region(_ kind:CompactMoveKind)->CGRect {frames[kind == .tab ? "tabs":"grid"] ?? .zero}
     private func planned(_ d:CompactMoving)->[Tile] {
@@ -544,20 +550,20 @@ struct CompactLauncher: View {
     private func position(_ tile:Tile,_ d:CompactMoving)->CGRect? {
         guard let i=planned(d).firstIndex(where:{$0.id==tile.id}) else{return nil}
         if d.kind == .app {return frames[key(d.items[i],.app)]}
-        guard let first=d.items.first, let origin=frames[key(first,.tab)] else{return nil}
+        guard let first=d.items.first, let origin=slotFrame(first,.tab) else{return nil}
         var x=origin.minX
-        for t in planned(d).prefix(i) {x += (frames[key(t,.tab)]?.width ?? 0)+7}
-        guard let f=frames[key(tile,.tab)] else{return nil}
+        for t in planned(d).prefix(i) {x += (slotFrame(t,.tab)?.width ?? 0)+7}
+        guard let f=slotFrame(tile,.tab) else{return nil}
         return CGRect(x:x,y:f.minY,width:f.width,height:f.height)
     }
     private func displacement(_ tile:Tile,kind:CompactMoveKind)->CGSize {
         guard let d=drag,d.kind==kind,d.tile.id != tile.id,
-              let original=frames[key(tile,kind)],let next=position(tile,d) else{return .zero}
+              let original=slotFrame(tile,kind),let next=position(tile,d) else{return .zero}
         return CGSize(width:next.midX-original.midX,height:next.midY-original.midY)
     }
     private func targetIndex(_ p:CGPoint,_ d:CompactMoving)->Int {
         let candidates=d.items.enumerated().compactMap { i,t -> (Int,CGRect)? in
-            guard let f=frames[key(t,d.kind)],f.intersects(region(d.kind)) else{return nil};return (i,f)
+            guard let f=slotFrame(t,d.kind),f.intersects(region(d.kind)) else{return nil};return (i,f)
         }
         if d.kind == .tab {return candidates.min{abs($0.1.midX-p.x)<abs($1.1.midX-p.x)}?.0 ?? destination}
         return candidates.min{hypot($0.1.midX-p.x,$0.1.midY-p.y)<hypot($1.1.midX-p.x,$1.1.midY-p.y)}?.0 ?? destination
@@ -569,32 +575,40 @@ struct CompactLauncher: View {
         return nil
     }
     private func changed(_ tile:Tile,kind:CompactMoveKind,value:DragGesture.Value) {
+        changed(tile,kind:kind,location:value.location)
+    }
+    private func changed(_ tile:Tile,kind:CompactMoveKind,location:CGPoint) {
         guard !settling else{return}
         if drag == nil {
             let list=items(kind)
             guard let i=list.firstIndex(where:{$0.id==tile.id}),let f=frames[key(tile,kind)] else{return}
+            if kind == .tab {tabDragFrames=frames; NSLog("LaunchPack compact tab drag: began")}
             drag=CompactMoving(tile:tile,kind:kind,items:list,origin:i,size:f.size)
             destination=i
         }
         guard let d=drag,d.tile.id==tile.id,d.kind==kind else{return}
-        point=value.location
+        point=location
         let cross=externalTarget(point,d)
         let next=region(kind).contains(point) ? targetIndex(point,d):d.origin
         if next != destination || cross != external {withAnimation(.easeInOut(duration:0.18)){destination=next;external=cross}}
     }
     private func ended(_ tile:Tile,kind:CompactMoveKind,value:DragGesture.Value) {
+        ended(tile,kind:kind,location:value.location)
+    }
+    private func ended(_ tile:Tile,kind:CompactMoveKind,location:CGPoint) {
         guard let d=drag,d.tile.id==tile.id,d.kind==kind,!settling else{return}
-        let cross=externalTarget(value.location,d)
+        let cross=externalTarget(location,d)
         if let cross=cross {
             var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
             withTransaction(transaction){drag=nil;external=nil}
             if cross == "pinned" {
-                let target=favorites.first(where:{f in frames["pin-"+f.id.uuidString].map{value.location.x < $0.midX} ?? false})
+                let target=favorites.first(where:{f in frames["pin-"+f.id.uuidString].map{location.x < $0.midX} ?? false})
                 m.reorderFavorite(tile.id,before:target?.path)
             } else if let folder=m.folders.first(where:{key($0,.tab)==cross}) {m.putInFolder(tile.id,folder.id)}
             return
         }
-        let next=region(kind).contains(value.location) ? targetIndex(value.location,d):d.origin
+        let next=region(kind).contains(location) ? targetIndex(location,d):d.origin
+        if kind == .tab {NSLog("LaunchPack compact tab drag: %d -> %d",d.origin,next)}
         settling=true
         withAnimation(.easeInOut(duration:0.24)){destination=next;external=nil
             if let f=position(tile,d){point=CGPoint(x:f.midX,y:f.midY)}
@@ -608,11 +622,11 @@ struct CompactLauncher: View {
                     if kind == .tab {m.dropOnCategory(tile.id,target.id,after:next>d.origin,animated:false)}
                     else {m.reorderWindow(tile.id,before:target,after:next>d.origin,animated:false)}
                 }
-                drag=nil;settling=false;external=nil
+                drag=nil;settling=false;external=nil;tabDragFrames=[:]
             }
         }
     }
-    private func cancelDrag(){drag=nil;settling=false;external=nil}
+    private func cancelDrag(){drag=nil;settling=false;external=nil;tabDragFrames=[:]}
     var visible:[Tile] {
         if !m.query.isEmpty {return m.orderedApps.filter{$0.name.localizedCaseInsensitiveContains(m.query)}}
         if let id=m.category,let f=m.folders.first(where:{$0.id==id}) {let ids=Set((f.children ?? []).map(\.id));return m.orderedApps.filter{ids.contains($0.id)}}
@@ -633,7 +647,7 @@ struct CompactLauncher: View {
                             .opacity(drag?.tile.id == f.id ? 0:1)
                             .offset(displacement(f,kind:.tab))
                             .modifier(CompactMeasure(key:"tab-"+f.id.uuidString))
-                            .gesture(DragGesture(minimumDistance:6,coordinateSpace:.named("LPCompactDrag")).onChanged{changed(f,kind:.tab,value:$0)}.onEnded{ended(f,kind:.tab,value:$0)})
+                            .background(FolderMouseTracker(changed:{changed(f,kind:.tab,location:$0)},ended:{ended(f,kind:.tab,location:$0)},clicked:{if !settling {m.category=f.id;m.query=""}}))
                             .modifier(CompactInsertionTarget(action:{id,after in m.dropOnCategory(id,f.id,after:after)}))
                             .contextMenu{Button(L("Переименовать")){let a=NSAlert();a.messageText=L("Название папки");let t=NSTextField(string:f.name);t.frame=NSRect(x:0,y:0,width:240,height:24);a.accessoryView=t;a.addButton(withTitle:L("Сохранить"));a.addButton(withTitle:L("Отмена"));if a.runModal() == .alertFirstButtonReturn{m.rename(f.id,t.stringValue)}};Button(L("Расформировать папку")){m.dissolve(f);m.category=nil};Button(L("Скрыть папку из LaunchPack")){m.hideFolder(f)}}
                     }
