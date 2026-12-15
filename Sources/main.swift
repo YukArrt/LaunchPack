@@ -190,15 +190,30 @@ final class Model: ObservableObject {
         for p in d.pages.indices { let previous = d.pages[p]; d.pages[p] = [:]; for (k,t) in previous.sorted(by:{$0.key<$1.key}) { let r=k/old, c=k%old; if r<rows && c<columns && r*columns+c<cap {d.pages[p][r*columns+c]=t} else {overflow.append(t)} } }; for t in overflow {insert(t,into:&d)}; pack(&d); d.page=min(max(0,d.page),d.pages.count-1); pageOffset=0; var transaction=Transaction(); transaction.disablesAnimations=true; withTransaction(transaction){data=d}
     }
     var folders: [Tile] { let base=data.pages.flatMap { $0.sorted{$0.key<$1.key}.map{$0.value} }.filter{$0.isFolder}; var seen=Set<UUID>(); return ((data.categoryOrder ?? []) + base.map(\.id)).filter{seen.insert($0).inserted}.compactMap{id in base.first{$0.id==id}} }
-    func dropOnCategory(_ id:UUID,_ target:UUID) { if folders.contains(where:{$0.id==id}) {guard id != target else{return}; var order=folders.map(\.id);order.removeAll{$0==id};if let i=order.firstIndex(of:target){order.insert(id,at:i)};rememberLayout();data.categoryOrder=order} else {putInFolder(id,target)} }
+    func dropOnCategory(_ id:UUID,_ target:UUID,after:Bool=false) {
+        if folders.contains(where:{$0.id==id}) {
+            guard id != target else{return}
+            let original=folders.map(\.id)
+            var order=original; order.removeAll{$0==id}
+            guard let i=order.firstIndex(of:target) else{return}
+            order.insert(id,at:i+(after ? 1:0))
+            guard order != original else{return}
+            rememberLayout();withAnimation(.easeInOut(duration:0.22)){data.categoryOrder=order}
+        } else {putInFolder(id,target)}
+    }
     var orderedApps: [Tile] {
         let base = data.pages.flatMap { $0.sorted{$0.key<$1.key}.map{$0.value} }.flatMap { $0.children ?? [$0] }
         let paths = (data.windowOrder ?? []) + base.compactMap(\.path)
         var seen=Set<String>(); return paths.filter{seen.insert($0).inserted && !hiddenPaths.contains($0)}.compactMap{apps[$0]}
     }
-    func reorderWindow(_ id:UUID, before target:Tile) {
+    func reorderWindow(_ id:UUID, before target:Tile, after:Bool=false) {
         guard let source=orderedApps.first(where:{$0.id==id})?.path, let dest=target.path, source != dest else{return}
-        var paths=orderedApps.compactMap(\.path); paths.removeAll{$0==source}; if let i=paths.firstIndex(of:dest){paths.insert(source,at:i)}; rememberLayout();data.windowOrder=paths
+        let original=orderedApps.compactMap(\.path)
+        var paths=original; paths.removeAll{$0==source}
+        guard let i=paths.firstIndex(of:dest) else{return}
+        paths.insert(source,at:i+(after ? 1:0))
+        guard paths != original else{return}
+        rememberLayout();withAnimation(.easeInOut(duration:0.22)){data.windowOrder=paths}
     }
     func reorderFavorite(_ id:UUID, before target:String?, animated:Bool = true) {
         guard let path=orderedApps.first(where:{$0.id==id})?.path, path != target else{return}
@@ -300,6 +315,52 @@ struct DropTile: ViewModifier {
     }}
 }
 // Only this explicit handle moves the compact window; icons never do.
+// Drop on either half of an item to insert before or after it.
+struct CompactInsertionDrop: DropDelegate {
+    let width: CGFloat
+    @Binding var edge: Int?
+    let action: (UUID,Bool)->Void
+    func dropEntered(info:DropInfo) { update(info) }
+    func dropUpdated(info:DropInfo)->DropProposal? { update(info); return DropProposal(operation:.move) }
+    func dropExited(info:DropInfo) { edge=nil }
+    private func update(_ info:DropInfo) { edge=info.location.x < width/2 ? 0:1 }
+    func performDrop(info:DropInfo)->Bool {
+        let after=info.location.x >= width/2
+        edge=nil
+        guard let provider=info.itemProviders(for:[UTType.text]).first else{return false}
+        _=provider.loadObject(ofClass:NSString.self){value,_ in
+            guard let str=value as? String,let id=UUID(uuidString:str) else{return}
+            DispatchQueue.main.async {action(id,after)}
+        }
+        return true
+    }
+}
+struct CompactInsertionTarget: ViewModifier {
+    let action: (UUID,Bool)->Void
+    @State private var edge:Int?=nil
+    func body(content:Content)->some View {
+        content.overlay {
+            GeometryReader { g in
+                Color.clear
+                    .allowsHitTesting(false)
+                    .overlay(alignment:edge == 1 ? .trailing:.leading) {
+                        if edge != nil {Capsule().fill(Color.accentColor).frame(width:3).padding(.vertical,4).allowsHitTesting(false)}
+                    }
+            }.allowsHitTesting(false)
+        }
+        .background(GeometryReader { g in
+            Color.clear.preference(key:CompactDropWidth.self,value:g.size.width)
+        })
+        .onPreferenceChange(CompactDropWidth.self){width=$0}
+        .contentShape(Rectangle())
+        .onDrop(of:[UTType.text],delegate:CompactInsertionDrop(width:width,edge:$edge,action:action))
+    }
+    @State private var width:CGFloat=1
+}
+struct CompactDropWidth:PreferenceKey {
+    static var defaultValue:CGFloat=1
+    static func reduce(value:inout CGFloat,nextValue:()->CGFloat){value=nextValue()}
+}
 struct WindowDragHandle: NSViewRepresentable {
     final class Handle: NSView {
         override var mouseDownCanMoveWindow: Bool { false }
@@ -458,11 +519,11 @@ struct CompactLauncher: View {
             Capsule().fill(Color.secondary.opacity(0.45)).frame(width:44,height:4).frame(maxWidth:.infinity).frame(height:14).overlay(WindowDragHandle()).help(L("Переместить окно"))
             HStack(spacing:12){Image(systemName:"magnifyingglass").foregroundStyle(.secondary);TextField(L("Поиск приложений"),text:$m.query).textFieldStyle(.plain).font(.title2); Button{m.settings=true}label:{Image(systemName:"gearshape").font(.system(size:17)).padding(4)}.buttonStyle(.plain).focusable(false).help(L("Настройки")).contextMenu{Menu(L("Вернуть скрытое")){ForEach(m.hiddenFolders){f in Button(f.name){m.unhideFolder(f.id)}};ForEach(m.data.hidden,id:\.self){p in Button(m.apps[p]?.name ?? URL(fileURLWithPath:p).lastPathComponent){m.unhide(p)}};if m.hiddenFolders.isEmpty && m.data.hidden.isEmpty {Text(L("Нет скрытых элементов"))}}};Button{m.data.config.full=true;m.refreshWindow()}label:{Image(systemName:"arrow.up.left.and.arrow.down.right")}.help(L("На весь экран"));Button{m.close()}label:{Image(systemName:"xmark.circle")}.help(L("Закрыть"))}.buttonStyle(.borderless).padding(8)
             Divider()
-            ScrollView(.horizontal,showsIndicators:false){HStack(spacing:7){chip(L("Все"),nil);ForEach(m.folders){f in chip(f.name,f.id).onDrag{NSItemProvider(object:f.id.uuidString as NSString)}.modifier(DropTile{m.dropOnCategory($0,f.id)}).contextMenu{Button(L("Переименовать")){let a=NSAlert();a.messageText=L("Название папки");let t=NSTextField(string:f.name);t.frame=NSRect(x:0,y:0,width:240,height:24);a.accessoryView=t;a.addButton(withTitle:L("Сохранить"));a.addButton(withTitle:L("Отмена"));if a.runModal() == .alertFirstButtonReturn{m.rename(f.id,t.stringValue)}};Button(L("Расформировать папку")){m.dissolve(f);m.category=nil};Button(L("Скрыть папку из LaunchPack")){m.hideFolder(f)}}};Button{m.makeFolder()}label:{Image(systemName:"plus")}.buttonStyle(.borderless)}}
+            ScrollView(.horizontal,showsIndicators:false){HStack(spacing:7){chip(L("Все"),nil);ForEach(m.folders){f in chip(f.name,f.id).onDrag{NSItemProvider(object:f.id.uuidString as NSString)}.modifier(CompactInsertionTarget(action:{id,after in m.dropOnCategory(id,f.id,after:after)})).contextMenu{Button(L("Переименовать")){let a=NSAlert();a.messageText=L("Название папки");let t=NSTextField(string:f.name);t.frame=NSRect(x:0,y:0,width:240,height:24);a.accessoryView=t;a.addButton(withTitle:L("Сохранить"));a.addButton(withTitle:L("Отмена"));if a.runModal() == .alertFirstButtonReturn{m.rename(f.id,t.stringValue)}};Button(L("Расформировать папку")){m.dissolve(f);m.category=nil};Button(L("Скрыть папку из LaunchPack")){m.hideFolder(f)}}};Button{m.makeFolder()}label:{Image(systemName:"plus")}.buttonStyle(.borderless)}}
             Divider()
             if m.query.isEmpty && m.data.config.panel.contains("Избранные") { strip(L("Закреплённые"),favorites,pinned:true) }
             if m.query.isEmpty && m.data.config.panel.lowercased().contains("недавние") && !recents.isEmpty {strip(L("Недавние"),recents,pinned:false)}
-            ScrollView {LazyVGrid(columns:[GridItem(.adaptive(minimum:105,maximum:150),spacing:10)],spacing:10){ForEach(visible){t in TileView(m:m,tile:t,size:78).frame(height:110).modifier(DropTile{m.reorderWindow($0,before:t)})}}.padding(.vertical,8)}
+            ScrollView {LazyVGrid(columns:[GridItem(.adaptive(minimum:105,maximum:150),spacing:10)],spacing:10){ForEach(visible){t in TileView(m:m,tile:t,size:78).frame(height:110).modifier(CompactInsertionTarget(action:{id,after in m.reorderWindow(id,before:t,after:after)}))}}.padding(.vertical,8)}
         }.padding(18).frame(maxWidth:.infinity,maxHeight:.infinity).background(VisualBlur()).clipShape(RoundedRectangle(cornerRadius:20))
     }
     func chip(_ name:String,_ id:UUID?)->some View {Button{m.category=id;m.query=""}label:{Text(name).padding(.horizontal,12).padding(.vertical,7).background(Color.primary.opacity(m.category==id ? 0.22:0.08),in:RoundedRectangle(cornerRadius:8))}.buttonStyle(.plain)}
