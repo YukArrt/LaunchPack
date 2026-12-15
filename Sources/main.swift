@@ -561,11 +561,34 @@ struct CompactLauncher: View {
               let original=slotFrame(tile,kind),let next=position(tile,d) else{return .zero}
         return CGSize(width:next.midX-original.midX,height:next.midY-original.midY)
     }
+    // Tabs stay on their horizontal rail. Only cross a neighbour once the
+    // cursor reaches its midpoint; nearest-centre selection opens gaps too soon.
+    private func tabDestination(_ x:CGFloat,_ d:CompactMoving)->Int {
+        guard let origin=slotFrame(d.tile,.tab) else{return d.origin}
+        var next=d.origin
+        let margin:CGFloat=3
+        if x >= origin.midX {
+            for i in (d.origin+1)..<d.items.count {
+                guard let f=slotFrame(d.items[i],.tab), f.intersects(region(.tab)) else{break}
+                let threshold=f.midX+(destination >= i ? -margin:margin)
+                guard x >= threshold else{break}
+                next=i
+            }
+        } else if d.origin>0 {
+            for i in stride(from:d.origin-1,through:0,by:-1) {
+                guard let f=slotFrame(d.items[i],.tab), f.intersects(region(.tab)) else{break}
+                let threshold=f.midX+(destination <= i ? margin:-margin)
+                guard x <= threshold else{break}
+                next=i
+            }
+        }
+        return next
+    }
     private func targetIndex(_ p:CGPoint,_ d:CompactMoving)->Int {
+        if d.kind == .tab {return tabDestination(p.x,d)}
         let candidates=d.items.enumerated().compactMap { i,t -> (Int,CGRect)? in
             guard let f=slotFrame(t,d.kind),f.intersects(region(d.kind)) else{return nil};return (i,f)
         }
-        if d.kind == .tab {return candidates.min{abs($0.1.midX-p.x)<abs($1.1.midX-p.x)}?.0 ?? destination}
         return candidates.min{hypot($0.1.midX-p.x,$0.1.midY-p.y)<hypot($1.1.midX-p.x,$1.1.midY-p.y)}?.0 ?? destination
     }
     private func externalTarget(_ p:CGPoint,_ d:CompactMoving)->String? {
@@ -587,6 +610,15 @@ struct CompactLauncher: View {
             destination=i
         }
         guard let d=drag,d.tile.id==tile.id,d.kind==kind else{return}
+        if kind == .tab {
+            // Use the same centre for the floating chip and for insertion.
+            // Moving slightly above or below the row must not reset to the old gap.
+            let rail=region(.tab)
+            point=CGPoint(x:location.x,y:slotFrame(tile,.tab)?.midY ?? rail.midY)
+            let next=rail.insetBy(dx:-8,dy:-36).contains(location) ? targetIndex(point,d):destination
+            if next != destination {withAnimation(.easeInOut(duration:0.18)){destination=next}}
+            return
+        }
         point=location
         let cross=externalTarget(point,d)
         let next=region(kind).contains(point) ? targetIndex(point,d):d.origin
@@ -607,7 +639,8 @@ struct CompactLauncher: View {
             } else if let folder=m.folders.first(where:{key($0,.tab)==cross}) {m.putInFolder(tile.id,folder.id)}
             return
         }
-        let next=region(kind).contains(location) ? targetIndex(location,d):d.origin
+        let dropRegion=kind == .tab ? region(kind).insetBy(dx:-8,dy:-36):region(kind)
+        let next=dropRegion.contains(location) ? targetIndex(location,d):d.origin
         if kind == .tab {NSLog("LaunchPack compact tab drag: %d -> %d",d.origin,next)}
         settling=true
         withAnimation(.easeInOut(duration:0.24)){destination=next;external=nil
