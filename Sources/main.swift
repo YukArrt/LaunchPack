@@ -630,9 +630,9 @@ struct CompactLauncher: View {
                     chip(L("Все"),nil)
                     ForEach(m.folders){f in
                         chip(f.name,f.id)
-                            .modifier(CompactMeasure(key:"tab-"+f.id.uuidString))
                             .opacity(drag?.tile.id == f.id ? 0:1)
                             .offset(displacement(f,kind:.tab))
+                            .modifier(CompactMeasure(key:"tab-"+f.id.uuidString))
                             .gesture(DragGesture(minimumDistance:6,coordinateSpace:.named("LPCompactDrag")).onChanged{changed(f,kind:.tab,value:$0)}.onEnded{ended(f,kind:.tab,value:$0)})
                             .modifier(CompactInsertionTarget(action:{id,after in m.dropOnCategory(id,f.id,after:after)}))
                             .contextMenu{Button(L("Переименовать")){let a=NSAlert();a.messageText=L("Название папки");let t=NSTextField(string:f.name);t.frame=NSRect(x:0,y:0,width:240,height:24);a.accessoryView=t;a.addButton(withTitle:L("Сохранить"));a.addButton(withTitle:L("Отмена"));if a.runModal() == .alertFirstButtonReturn{m.rename(f.id,t.stringValue)}};Button(L("Расформировать папку")){m.dissolve(f);m.category=nil};Button(L("Скрыть папку из LaunchPack")){m.hideFolder(f)}}
@@ -647,10 +647,10 @@ struct CompactLauncher: View {
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:105,maximum:150),spacing:10)],spacing:10) {
                     ForEach(visible){t in
                         TileView(m:m,tile:t,size:78,nativeDrag:!m.query.isEmpty).frame(height:110)
-                            .modifier(CompactMeasure(key:"app-"+t.id.uuidString))
                             .opacity(drag?.tile.id == t.id ? 0:1)
                             .offset(displacement(t,kind:.app))
-                            .gesture(DragGesture(minimumDistance:6,coordinateSpace:.named("LPCompactDrag")).onChanged{if m.query.isEmpty {changed(t,kind:.app,value:$0)}}.onEnded{if m.query.isEmpty {ended(t,kind:.app,value:$0)}})
+                            .modifier(CompactMeasure(key:"app-"+t.id.uuidString))
+                            .gesture(DragGesture(minimumDistance:6,coordinateSpace:.named("LPCompactDrag")).onChanged{if m.query.isEmpty {changed(t,kind:.app,value:$0)}}.onEnded{if m.query.isEmpty {ended(t,kind:.app,value:$0)}},including:m.query.isEmpty ? .all:.none)
                             .modifier(CompactInsertionTarget(action:{id,after in if m.query.isEmpty {m.reorderWindow(id,before:t,after:after)}}))
                     }
                 }.padding(.vertical,8)
