@@ -4,17 +4,18 @@
 
 [Русский](README.md) · [English](README_EN.md)
 
-[![Download DMG](https://img.shields.io/badge/Download-LaunchPack%200.2.24-3478f6?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.24/LaunchPack-0.2.24.dmg)
+[![Download DMG](https://img.shields.io/badge/Download-LaunchPack%200.2.25-3478f6?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.25/LaunchPack-0.2.25.dmg)
 
-**[Download DMG directly](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.24/LaunchPack-0.2.24.dmg)** · Apple Silicon · about 1 MB
+**[Download DMG directly](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.25/LaunchPack-0.2.25.dmg)** · Apple Silicon · about 1 MB
 
 **A free, customizable native replacement for classic macOS Launchpad.**  
-Current stable version: **0.2.24**.
+Current stable version: **0.2.25**.
 
 ## Features
 
 - Full-screen app grid with folders, pages and blurred desktop wallpaper.
 - Compact Spotlight-style window with folder tabs, pinned and recent apps.
+- Manual ordering of folder tabs and apps in compact mode, with smooth animated insertion, persistent ordering and Command–Z undo. Full-screen app arrangement remains independent.
 - Manual app arrangement, optional empty cells and compact paging.
 - Drag-and-drop, animated reordering and folder creation, with Command–Z undo.
 - Search, hide and restore apps and folders.
@@ -24,7 +25,7 @@ Current stable version: **0.2.24**.
 
 ## Installation
 
-Download [LaunchPack-0.2.24.dmg](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.24/LaunchPack-0.2.24.dmg), open the disk image and drag LaunchPack into Applications. The prebuilt package targets Apple Silicon and is not notarized by Apple. On first launch, macOS may require approval in Privacy & Security.
+Download [LaunchPack-0.2.25.dmg](https://github.com/YukArrt/LaunchPack/releases/download/v0.2.25/LaunchPack-0.2.25.dmg), open the disk image and drag LaunchPack into Applications. The prebuilt package targets Apple Silicon and is not notarized by Apple. On first launch, macOS may require approval in Privacy & Security.
 
 To build from source, use macOS 13 or later and Apple Command Line Tools. Tested on Apple Silicon; Intel and other configurations have not been separately tested.
 
@@ -38,10 +39,10 @@ Run `xcode-select --install` first if Command Line Tools are missing. The script
 
 ## Controls
 
-Option–Space: open or close. Esc: dismiss folder or launcher. Horizontal swipe: change page. Drag between icons to reorder; hover over an icon to create a folder. Command–Z: undo layout changes. Right-click for context actions. Use the gear button for settings.
+Option–Space: open or close. Esc: dismiss folder or launcher. Horizontal swipe: change page. Drag between icons to reorder; hover over an icon to create a folder. Drag a folder tab along the tab row to reorder it in compact mode. Command–Z: undo layout changes. Right-click for context actions. Use the gear button for settings.
 
 ## Release notes
 
-0.2.24 adds Russian and English localization, automatic system language detection, and live language switching in Settings. The previous stable [0.2.23](https://github.com/YukArrt/LaunchPack/releases/tag/v0.2.23) remains available. See [CHANGELOG](CHANGELOG.md). Please report issues and suggestions in [Issues](https://github.com/YukArrt/LaunchPack/issues).
+0.2.25 adds smooth drag-to-reorder for folder tabs and apps in compact mode. Neighbouring items make room during dragging; a normal click opens the folder. Russian and English localization introduced in 0.2.24 remains available. Previous stable releases [0.2.24](https://github.com/YukArrt/LaunchPack/releases/tag/v0.2.24) and [0.2.23](https://github.com/YukArrt/LaunchPack/releases/tag/v0.2.23) remain available. See [CHANGELOG](CHANGELOG.md). Please report issues and suggestions in [Issues](https://github.com/YukArrt/LaunchPack/issues).
 
 **Created by YukArt.** An independent project, not affiliated with Apple.
