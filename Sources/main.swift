@@ -525,19 +525,25 @@ private struct CompactMeasure:ViewModifier {
         content.background(GeometryReader { g in Color.clear.preference(key:CompactFrames.self,value:[key:g.frame(in:.named("LPCompactDrag"))]) })
     }
 }
-// One mouse sequence for the entire tab rail, not one monitor per chip.
-// Keep the original selection stable until mouse-up or the drag threshold.
-private struct CompactTabMouseTracker: NSViewRepresentable {
+// Keep a mouse sequence alive at the scroll viewport level. A lazy grid can
+// discard the original tile as soon as it scrolls offscreen.
+private struct CompactMouseTracker: NSViewRepresentable {
     var hit: (CGPoint) -> UUID?
     var changed: (UUID,CGPoint) -> Void
     var ended: (UUID,CGPoint) -> Void
     var clicked: (UUID) -> Void
+    var tick: (() -> Void)? = nil
+    var cancelled: () -> Void = {}
 
     final class Tracker: NSView {
         var hit: (CGPoint) -> UUID? = {_ in nil}
         var changed: (UUID,CGPoint) -> Void = {_,_ in}
         var ended: (UUID,CGPoint) -> Void = {_,_ in}
         var clicked: (UUID) -> Void = {_ in}
+        var tick: (() -> Void)?
+        var cancelled: () -> Void = {}
+        private var timer: Timer?
+        private var releasedAt: Date?
         private var monitor: Any?
         private var activeID: UUID?
         private var start: CGPoint = .zero
@@ -553,18 +559,46 @@ private struct CompactTabMouseTracker: NSViewRepresentable {
                 return self.handle(event)
             }
         }
+        private func endTicks() {
+            timer?.invalidate();timer=nil;releasedAt=nil
+        }
+        private func startTicks() {
+            guard tick != nil,timer == nil else{return}
+            let timer=Timer(timeInterval:1.0/60.0,repeats:true) { [weak self] _ in
+                guard let self=self else{return}
+                guard self.window?.isVisible == true else {
+                    self.abort();return
+                }
+                // Allow a pending mouse-up event to arrive before treating a
+                // release outside the application as a cancelled drag.
+                if (NSEvent.pressedMouseButtons & 1) == 0 {
+                    if let released=self.releasedAt,Date().timeIntervalSince(released)>0.15 {self.abort()}
+                    else if self.releasedAt == nil {self.releasedAt=Date()}
+                    return
+                }
+                self.releasedAt=nil
+                self.tick?()
+            }
+            self.timer=timer
+            RunLoop.main.add(timer,forMode:.common)
+        }
+        private func abort() {
+            let wasDragging=dragging
+            endTicks();activeID=nil;dragging=false
+            if wasDragging {cancelled()}
+        }
         func stop() {
             if let monitor=monitor {NSEvent.removeMonitor(monitor)}
-            monitor=nil;activeID=nil;dragging=false
+            monitor=nil;endTicks();activeID=nil;dragging=false
         }
-        deinit {if let monitor=monitor {NSEvent.removeMonitor(monitor)}}
+        deinit {timer?.invalidate();if let monitor=monitor {NSEvent.removeMonitor(monitor)}}
         private func handle(_ event:NSEvent)->NSEvent? {
             guard let w=window,w.isVisible,event.window === w,let root=w.contentView else{return event}
             let p=root.convert(event.locationInWindow,from:nil)
             let point=CGPoint(x:p.x-root.bounds.minX,y:root.isFlipped ? p.y-root.bounds.minY:root.bounds.maxY-p.y)
             switch event.type {
             case .leftMouseDown:
-                activeID=nil;dragging=false
+                if activeID != nil {abort()}
                 guard !isHiddenOrHasHiddenAncestor,
                       !event.modifierFlags.contains(.control),
                       visibleRect.contains(convert(event.locationInWindow,from:nil)),
@@ -573,13 +607,13 @@ private struct CompactTabMouseTracker: NSViewRepresentable {
                 return nil
             case .leftMouseDragged:
                 guard let id=activeID else{return event}
-                if !dragging && hypot(point.x-start.x,point.y-start.y)>=7 {dragging=true}
+                if !dragging && hypot(point.x-start.x,point.y-start.y)>=7 {dragging=true;startTicks()}
                 if dragging {changed(id,point)}
                 return nil
             case .leftMouseUp:
                 guard let id=activeID else{return event}
                 let wasDragging=dragging
-                activeID=nil;dragging=false
+                endTicks();activeID=nil;dragging=false
                 if wasDragging {ended(id,point)}
                 else if hit(point)==id {
                     let action=clicked
@@ -593,8 +627,44 @@ private struct CompactTabMouseTracker: NSViewRepresentable {
     func makeNSView(context:Context)->Tracker {Tracker()}
     func updateNSView(_ view:Tracker,context:Context) {
         view.hit=hit;view.changed=changed;view.ended=ended;view.clicked=clicked
+        view.tick=tick;view.cancelled=cancelled
     }
     static func dismantleNSView(_ view:Tracker,coordinator:()) {view.stop()}
+}
+
+// Access the native clip view without replacing SwiftUI's grid or scroller.
+// The probe lives in the scroll content, so it finds only the app grid's scroll view.
+private final class CompactScrollHandle:ObservableObject {
+    weak var scrollView:NSScrollView?
+    func scrollVertically(_ delta:CGFloat) {
+        guard let scroll=scrollView,scroll.documentView != nil else{return}
+        let clip=scroll.contentView
+        let current=clip.bounds
+        var proposed=current
+        proposed.origin.y += clip.isFlipped ? delta : -delta
+        let next=clip.constrainBoundsRect(proposed).origin
+        guard abs(next.y-current.origin.y)>0.01 else{return}
+        clip.scroll(to:NSPoint(x:current.origin.x,y:next.y))
+        scroll.reflectScrolledClipView(clip)
+    }
+}
+private struct CompactScrollProbe:NSViewRepresentable {
+    let handle:CompactScrollHandle
+    final class Probe:NSView {
+        weak var handle:CompactScrollHandle?
+        override func hitTest(_ point:NSPoint)->NSView? {nil}
+        override func viewDidMoveToSuperview(){super.viewDidMoveToSuperview();resolve()}
+        override func viewDidMoveToWindow(){super.viewDidMoveToWindow();resolve()}
+        func resolve() {
+            if let scroll=enclosingScrollView {handle?.scrollView=scroll}
+        }
+    }
+    func makeNSView(context:Context)->Probe {let view=Probe();view.handle=handle;return view}
+    func updateNSView(_ view:Probe,context:Context) {
+        view.handle=handle
+        view.resolve()
+        DispatchQueue.main.async { [weak view] in view?.resolve() }
+    }
 }
 struct CompactLauncher: View {
     @ObservedObject var m:Model
@@ -605,6 +675,7 @@ struct CompactLauncher: View {
     @State private var point:CGPoint = .zero
     @State private var settling=false
     @State private var external:String?=nil
+    @StateObject private var appScroll=CompactScrollHandle()
     private func key(_ tile:Tile,_ kind:CompactMoveKind)->String { (kind == .tab ? "tab-":"app-")+tile.id.uuidString }
     private func slotFrame(_ tile:Tile,_ kind:CompactMoveKind)->CGRect? {
         let k=key(tile,kind)
@@ -668,8 +739,28 @@ struct CompactLauncher: View {
         if frames["pinned"]?.contains(p)==true {return "pinned"}
         return nil
     }
-    private func changed(_ tile:Tile,kind:CompactMoveKind,value:DragGesture.Value) {
-        changed(tile,kind:kind,location:value.location)
+    // A small vertical tolerance lets the cursor reach the viewport edge
+    // without snapping back to the original position in the adjacent divider.
+    private var appDropRegion:CGRect {region(.app).insetBy(dx:0,dy:-18)}
+    private func refreshAppTarget() {
+        guard let d=drag,d.kind == .app,!settling else{return}
+        let cross=externalTarget(point,d)
+        let next=cross == nil && appDropRegion.contains(point) ? targetIndex(point,d):d.origin
+        if next != destination || cross != external {withAnimation(.easeInOut(duration:0.18)){destination=next;external=cross}}
+    }
+    private func autoScrollApps() {
+        guard let d=drag,d.kind == .app,!settling,external==nil,
+              appDropRegion.contains(point) else{return}
+        let viewport=region(.app)
+        guard viewport.height>0,viewport.width>0 else{return}
+        let edge=min(52,viewport.height/3)
+        guard edge>0 else{return}
+        let up=max(0,min(1,(viewport.minY+edge-point.y)/edge))
+        let down=max(0,min(1,(point.y-viewport.maxY+edge)/edge))
+        let strength=down-up
+        guard strength != 0 else{return}
+        // 60 Hz; gentle near the activation line, faster near the edge.
+        appScroll.scrollVertically(strength*(1+13*abs(strength)))
     }
     private func changed(_ tile:Tile,kind:CompactMoveKind,location:CGPoint) {
         guard !settling else{return}
@@ -691,12 +782,7 @@ struct CompactLauncher: View {
             return
         }
         point=location
-        let cross=externalTarget(point,d)
-        let next=region(kind).contains(point) ? targetIndex(point,d):d.origin
-        if next != destination || cross != external {withAnimation(.easeInOut(duration:0.18)){destination=next;external=cross}}
-    }
-    private func ended(_ tile:Tile,kind:CompactMoveKind,value:DragGesture.Value) {
-        ended(tile,kind:kind,location:value.location)
+        refreshAppTarget()
     }
     private func ended(_ tile:Tile,kind:CompactMoveKind,location:CGPoint) {
         guard let d=drag,d.tile.id==tile.id,d.kind==kind,!settling else{return}
@@ -710,7 +796,7 @@ struct CompactLauncher: View {
             } else if let folder=m.folders.first(where:{key($0,.tab)==cross}) {m.putInFolder(tile.id,folder.id)}
             return
         }
-        let dropRegion=kind == .tab ? region(kind).insetBy(dx:-8,dy:-36):region(kind)
+        let dropRegion=kind == .tab ? region(kind).insetBy(dx:-8,dy:-36):appDropRegion
         let next=dropRegion.contains(location) ? targetIndex(location,d):d.origin
         if kind == .tab {NSLog("LaunchPack compact tab drag: %d -> %d",d.origin,next)}
         settling=true
@@ -757,7 +843,7 @@ struct CompactLauncher: View {
                     Button{m.makeFolder()}label:{Image(systemName:"plus")}.buttonStyle(.borderless)
                 }
             }.modifier(CompactMeasure(key:"tabs"))
-            .background(CompactTabMouseTracker(
+            .background(CompactMouseTracker(
                 hit:{p in
                     guard !settling,drag==nil,!m.settings,region(.tab).contains(p) else{return nil}
                     return m.folders.first(where:{frames[key($0,.tab)]?.contains(p)==true})?.id
@@ -780,16 +866,42 @@ struct CompactLauncher: View {
                             .opacity(drag?.tile.id == t.id ? 0:1)
                             .offset(displacement(t,kind:.app))
                             .modifier(CompactMeasure(key:"app-"+t.id.uuidString))
-                            .gesture(DragGesture(minimumDistance:6,coordinateSpace:.named("LPCompactDrag")).onChanged{if m.query.isEmpty {changed(t,kind:.app,value:$0)}}.onEnded{if m.query.isEmpty {ended(t,kind:.app,value:$0)}},including:m.query.isEmpty ? .all:.none)
                             .modifier(CompactInsertionTarget(action:{id,after in if m.query.isEmpty {m.reorderWindow(id,before:t,after:after)}}))
                     }
                 }.padding(.vertical,8)
+                    .background(CompactScrollProbe(handle:appScroll))
             }.modifier(CompactMeasure(key:"grid"))
+            .background(CompactMouseTracker(
+                hit:{p in
+                    guard m.query.isEmpty,!settling,drag==nil,!m.settings,region(.app).contains(p) else{return nil}
+                    return visible.first(where:{frames[key($0,.app)]?.contains(p)==true})?.id
+                },
+                changed:{id,p in
+                    guard m.query.isEmpty,!m.settings else{return}
+                    if let t=drag?.tile ?? visible.first(where:{$0.id==id}),t.id==id {changed(t,kind:.app,location:p)}
+                },
+                ended:{id,p in
+                    if let t=drag?.tile,t.id==id {ended(t,kind:.app,location:p)}
+                },
+                clicked:{id in
+                    guard m.query.isEmpty,!m.settings,let t=visible.first(where:{$0.id==id}) else{return}
+                    m.open(t)
+                },
+                tick:{autoScrollApps()},
+                cancelled:{if drag?.kind == .app {cancelDrag()}}
+            ))
         }.padding(18).frame(maxWidth:.infinity,maxHeight:.infinity).background(VisualBlur())
         .overlay(alignment:.topLeading) {
             if let d=drag {
                 if !settling,external==nil,let f=position(d.tile,d) {
-                    Capsule().fill(Color.accentColor).frame(width:3,height:d.kind == .tab ? f.height:65).position(x:f.minX-3,y:f.midY).allowsHitTesting(false)
+                    if d.kind == .tab {
+                        Capsule().fill(Color.accentColor).frame(width:3,height:f.height).position(x:f.minX-3,y:f.midY).allowsHitTesting(false)
+                    } else {
+                        let marker=CGRect(x:f.minX-4.5,y:f.midY-32.5,width:3,height:65).intersection(region(.app).insetBy(dx:-6,dy:0))
+                        if !marker.isNull,marker.height>0,marker.width>0 {
+                            Capsule().fill(Color.accentColor).frame(width:marker.width,height:marker.height).position(x:marker.midX,y:marker.midY).allowsHitTesting(false)
+                        }
+                    }
                 }
                 if let cross=external,let f=frames[cross] {
                     RoundedRectangle(cornerRadius:8).strokeBorder(Color.accentColor,lineWidth:2).frame(width:f.width,height:f.height).position(x:f.midX,y:f.midY).allowsHitTesting(false)
@@ -801,9 +913,14 @@ struct CompactLauncher: View {
             }
         }
         .coordinateSpace(name:"LPCompactDrag")
-        .onPreferenceChange(CompactFrames.self){frames=$0}
+        .onPreferenceChange(CompactFrames.self){newFrames in
+            frames=newFrames
+            // Scrolling moves cells even when the cursor is completely still.
+            refreshAppTarget()
+        }
         .onChange(of:m.category){_ in cancelDrag()}
         .onChange(of:m.query){_ in cancelDrag()}
+        .onChange(of:m.settings){if $0 {cancelDrag()}}
         .onDisappear{cancelDrag()}
         .clipShape(RoundedRectangle(cornerRadius:20))
     }
